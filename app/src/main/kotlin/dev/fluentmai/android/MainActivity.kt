@@ -114,7 +114,7 @@ import java.text.Normalizer
 import kotlinx.coroutines.withContext
 
 private const val TAG = "FluentMaiImport"
-internal const val APP_VERSION = "0.3.1-beta"
+internal const val APP_VERSION = "0.3.2-beta"
 
 class MainActivity : ComponentActivity() {
     private val quickAuth by lazy { QuickAuthRuntime.get(this) }
@@ -427,11 +427,15 @@ private fun FluentMaiApp(
     var settingsResetRevision by rememberSaveable { mutableStateOf(0) }
     val screenStateHolder = key(settingsResetRevision) { rememberSaveableStateHolder() }
     val requestNotifications = rememberRequestImportNotifications()
-    val requestImportNotifications = rememberRequestImportBackgroundAccess(requestNotifications)
-    // Complete permission UI before generating an expiring WeChat authorization link.
-    val requestWechatAuthorization = rememberRequestImportBackgroundAccess {
-        requestNotifications()
-        requestAuthorization(true)
+    val batteryAccess = rememberImportBatteryOnboarding(
+        importScreenVisible = selectedTab == AppTab.Import,
+        importBusy = quickAuthState.active || authTask.busy,
+    )
+    val requestWechatAuthorization: () -> Unit = {
+        batteryAccess.runImport {
+            requestNotifications()
+            requestAuthorization(true)
+        }
     }
 
     suspend fun refreshState() {
@@ -682,6 +686,7 @@ private fun FluentMaiApp(
     }
 
     fun startManualCookieImport() {
+        if (!batteryAccess.importAllowed) return
         if (quickAuth.state.value.active || ImportTaskStore.state.value.busy) return
         if (ImportTaskStore.state.value.busy) {
             Toast.makeText(context, "已有捕获或导入任务，请先结束当前任务", Toast.LENGTH_SHORT).show()
@@ -694,7 +699,7 @@ private fun FluentMaiApp(
         }
         try {
             ImportForegroundService.start(context, wahlapCookieInput.trim())
-            requestImportNotifications()
+            requestNotifications()
         } catch (error: Exception) {
             lastImportError = redactMessage(error.message ?: "无法启动后台导入")
             importStatus = ImportRunStatus.Failed
@@ -959,8 +964,6 @@ private fun FluentMaiApp(
                     scoreCount = scoreCount,
                     isImporting = isImporting,
                     isUploading = isUploading,
-                    authAttemptNumber = authTask.authAttempt,
-                    maxAuthAttempts = authTask.maxAuthAttempts,
                     authRetryAvailable = authTask.phase == ImportTaskPhase.AuthRetryAvailable,
                     isAuthorizing = authTask.phase == ImportTaskPhase.Waiting,
                     quickAuthActive = quickAuthState.quick && quickAuthState.active && quickAuthState.phase != QuickAuthPhase.ManualWaiting,
@@ -1008,6 +1011,10 @@ private fun FluentMaiApp(
 
                 AppTab.Tools -> if (isSettingsOpen) {
                     SettingsScreen(
+                        importBatteryStatus = batteryAccess.status,
+                        onOpenImportBatterySettings = batteryAccess.openSettings,
+                        importBatterySettingsEnabled = !quickAuthState.active && !authTask.busy &&
+                            !batteryAccess.savingChoice && !batteryAccess.settingsPending,
                         onEditThumbnail = { componentEditor = ComponentEditor.Thumbnail },
                         onEditDetails = { componentEditor = ComponentEditor.Details },
                         onResetSettings = {
