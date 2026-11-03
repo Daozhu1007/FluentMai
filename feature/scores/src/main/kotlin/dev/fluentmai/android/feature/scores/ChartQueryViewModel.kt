@@ -22,12 +22,15 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 
 internal data class ChartQueryUiState(
     val filters: ChartQueryFilters,
     val result: ChartQueryResult = ChartQueryResult(),
     val isIndexing: Boolean = false,
     val isFiltering: Boolean = false,
+    val valueScale: ThumbnailValueScale = ThumbnailValueScale(),
 )
 
 internal class ChartQueryViewModel(
@@ -107,7 +110,7 @@ internal class ChartQueryViewModel(
                     "chartCount=${charts.size} scoreCount=${scores.size} " +
                     "stages=${built.buildTimings}",
             )
-            _uiState.update { it.copy(isIndexing = false) }
+            _uiState.update { it.copy(isIndexing = false, valueScale = built.valueScale) }
             scheduleQuery(debounceMillis = 0L)
         }
     }
@@ -235,7 +238,8 @@ internal class ChartQueryViewModel(
             if (debounceMillis > 0L) delay(debounceMillis)
             val startedAt = SystemClock.elapsedRealtime()
             val result = withContext(Dispatchers.Default) {
-                queryEngine.query(filters, currentVersion, favorites = favoriteSnapshot)
+                val context = currentCoroutineContext()
+                queryEngine.query(filters, currentVersion, favorites = favoriteSnapshot, checkCancellation = { context.ensureActive() })
             }
             if (engine !== queryEngine || _uiState.value.filters != filters || favorites != favoriteSnapshot) return@launch
             Log.i(

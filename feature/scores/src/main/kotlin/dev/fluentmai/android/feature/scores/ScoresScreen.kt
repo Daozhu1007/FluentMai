@@ -58,6 +58,7 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -80,6 +81,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import dev.fluentmai.android.core.model.ChartRecord
@@ -100,9 +105,9 @@ import dev.fluentmai.android.core.model.maimaiVersionNameFor
 import dev.fluentmai.android.core.model.resolveCurrentMaimaiVersion
 import java.text.Normalizer
 import java.util.Locale
-import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.roundToInt
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -219,9 +224,9 @@ fun ChartQueryScreen(
     onChartSelected: (ChartIdentity) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
-    val valueScale = remember(charts) { ThumbnailValueScale.fromCharts(charts) }
     val queryViewModel: ChartQueryViewModel = viewModel()
-    val uiState by queryViewModel.uiState.collectAsState()
+    val uiState by queryViewModel.uiState.collectAsStateWithLifecycle()
+    val valueScale = uiState.valueScale
     val filters = uiState.filters
     val favoriteStore = rememberFavoriteStore()
     val favorites by favoriteStore.values.collectAsState()
@@ -244,9 +249,19 @@ fun ChartQueryScreen(
         }
     }
     LaunchedEffect(queryViewModel, gridState) {
-        snapshotFlow { gridState.firstVisibleItemIndex to gridState.firstVisibleItemScrollOffset }
+        snapshotFlow {
+            if (gridState.isScrollInProgress) null
+            else gridState.firstVisibleItemIndex to gridState.firstVisibleItemScrollOffset
+        }.filterNotNull()
             .distinctUntilChanged()
             .collect { (index, offset) -> queryViewModel.saveScroll(index, offset) }
+    }
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    DisposableEffect(queryViewModel, gridState, lifecycle) {
+        fun savePosition() = queryViewModel.saveScroll(gridState.firstVisibleItemIndex, gridState.firstVisibleItemScrollOffset)
+        val observer = LifecycleEventObserver { _, event -> if (event == Lifecycle.Event.ON_STOP) savePosition() }
+        lifecycle.addObserver(observer)
+        onDispose { lifecycle.removeObserver(observer); savePosition() }
     }
 
     LazyVerticalGrid(
@@ -334,6 +349,7 @@ fun ChartQueryScreen(
             items(
                 uiState.result.items,
                 key = { "${it.chart.songId}-${it.chart.songType}-${it.chart.levelIndex}" },
+                contentType = { "chart" },
             ) { item ->
                 ChartCard(
                     chart = item.chart,
@@ -1171,6 +1187,15 @@ internal fun ChartCard(
     valueScale: ThumbnailValueScale = ThumbnailValueScale(),
 ) {
     val interactive = onEditSlot == null
+    val pcIndex = LocalChartPlayCountIndex.current
+    val playCounts = LocalChartPlayCounts.current
+    val pc = remember(chart.title, chart.songType, chart.difficulty, fields, pcIndex, playCounts) {
+        if (ThumbnailField.PlayCount !in fields) null
+        else if (pcIndex != null) pcIndex[ChartPlayCountKey(chart.title, chart.songType, chart.difficulty)]
+        else playCounts.firstOrNull { it.title == chart.title && it.songType == chart.songType && it.difficulty == chart.difficulty }
+    }
+    val fieldValues = remember(chart, score, fields, pc) { fields.map { it.value(chart, score, pc) } }
+    val lightTheme = MaterialTheme.colorScheme.background.luminance() > .5f
     ElevatedCard(
         modifier = Modifier
             .fillMaxWidth()
@@ -1228,7 +1253,6 @@ internal fun ChartCard(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                val pc = LocalChartPlayCounts.current.firstOrNull { it.title == chart.title && it.songType == chart.songType && it.difficulty == chart.difficulty }
                 fields.forEachIndexed { index, field ->
                     Column(Modifier.weight(1f).then(if (onEditSlot != null)
                         Modifier.clip(RoundedCornerShape(6.dp)).background(MaterialTheme.colorScheme.primary.copy(alpha = .09f))
@@ -1236,9 +1260,9 @@ internal fun ChartCard(
                         else Modifier.padding(end = 4.dp)).align(Alignment.Top), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text(field.label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                             softWrap = true)
-                        Text(field.value(chart, score, pc), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold,
+                        Text(fieldValues[index], style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold,
                             color = thumbnailValueColor(valueScale.position(field, chart),
-                                MaterialTheme.colorScheme.background.luminance() > .5f, MaterialTheme.colorScheme.onSurface),
+                                lightTheme, MaterialTheme.colorScheme.onSurface),
                             softWrap = true)
                     }
                 }
@@ -1282,12 +1306,11 @@ private fun JacketArt(
     ) {
         if (songId != null) {
             val context = LocalContext.current
+            val request = remember(context, songId) {
+                ImageRequest.Builder(context).data(jacketUrl(songId)).crossfade(false).build()
+            }
             AsyncImage(
-                model = ImageRequest.Builder(context)
-                    .data(jacketUrl(songId))
-                    .size(320)
-                    .crossfade(150)
-                    .build(),
+                model = request,
                 contentDescription = "$title 曲绘",
                 modifier = Modifier.fillMaxSize(),
                 contentScale = ContentScale.Crop,
@@ -1580,7 +1603,7 @@ private fun jacketUrl(songId: Int): String =
 internal fun normalizeQuery(value: String): String =
     normalizeSearchKey(value).let { normalized ->
         if (normalized.any(Char::isHanCharacter)) {
-            SIMPLIFIED_QUERY_CACHE.computeIfAbsent(normalized, ChineseSearchNormalizer::toSimplified)
+            simplifiedQuery(normalized)
         } else {
             normalized
         }
@@ -1599,7 +1622,15 @@ internal fun normalizeSearchKey(value: String): String =
 private fun Char.isHanCharacter(): Boolean =
     code in 0x3400..0x4DBF || code in 0x4E00..0x9FFF || code in 0xF900..0xFAFF
 
-private val SIMPLIFIED_QUERY_CACHE = ConcurrentHashMap<String, String>()
+private val SIMPLIFIED_QUERY_CACHE = object : LinkedHashMap<String, String>(256, .75f, true) {
+    override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, String>?) = size > 256
+}
+private fun simplifiedQuery(value: String): String {
+    if (value.length > 256) return ChineseSearchNormalizer.toSimplified(value)
+    return synchronized(SIMPLIFIED_QUERY_CACHE) {
+        SIMPLIFIED_QUERY_CACHE.getOrPut(value) { ChineseSearchNormalizer.toSimplified(value) }
+    }
+}
 
 private const val MIN_CHART_CONSTANT = 1.0
 private const val MAX_CHART_CONSTANT = 15.0

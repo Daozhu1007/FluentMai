@@ -43,7 +43,7 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -86,7 +86,7 @@ fun PlayerProgressScreen(
     modifier: Modifier = Modifier,
 ) {
     val recordsViewModel: PlayerRecordsViewModel = viewModel()
-    val state by recordsViewModel.uiState.collectAsState()
+    val state by recordsViewModel.uiState.collectAsStateWithLifecycle()
     val operatingVersion = remember(majorVersions, charts) {
         resolveCurrentMaimaiVersion(majorVersions, charts)
     }

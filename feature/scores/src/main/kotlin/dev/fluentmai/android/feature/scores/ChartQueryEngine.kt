@@ -58,43 +58,60 @@ internal class ChartQueryEngine private constructor(
     private val entries: List<IndexedChart>,
     val buildTimings: ChartQueryBuildTimings,
 ) {
+    val valueScale = ThumbnailValueScale.fromCharts(entries.map { it.chart })
+    // Keep only three orders of references, not a copy of chart data per filter/search.
+    private val sortOrders = object : LinkedHashMap<ChartSort, List<IndexedChart>>(4, .75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<ChartSort, List<IndexedChart>>?) = size > 3
+    }
+    @Synchronized private fun ordered(sort: ChartSort): List<IndexedChart> =
+        sortOrders.getOrPut(sort) { entries.sortedWith(sort.comparator()) }
+
     fun query(
         filters: ChartQueryFilters,
         currentVersion: Int,
         limit: Int = 500,
         favorites: Set<String> = emptySet(),
+        checkCancellation: () -> Unit = {},
     ): ChartQueryResult {
+        require(limit >= 0)
         val normalizedQuery = normalizeQuery(filters.searchQuery)
         val designerAliases = designerAliasesFor(normalizedQuery)
-        val matched = entries.filter { entry ->
-            (filters.difficulties.isEmpty() || entry.chart.difficulty in filters.difficulties) &&
+        val levelMatcher = ChartLevelMatcher(filters.levelQuery)
+        val items = ArrayList<ChartQueryItem>(minOf(limit, entries.size))
+        val ranks = IntArray(AchievementRank.entries.size)
+        val combos = IntArray(FullComboStatus.entries.size)
+        val syncs = IntArray(FullSyncStatus.entries.size)
+        var matched = 0
+        var played = 0
+        ordered(filters.sort).forEachIndexed { index, entry ->
+            if (index and 255 == 0) checkCancellation()
+            val matches = (filters.difficulties.isEmpty() || entry.chart.difficulty in filters.difficulties) &&
                 filters.genre.matches(entry.normalizedGenre) &&
                 filters.version.matches(entry.chart, currentVersion) &&
-                entry.chart.matchesLevel(filters.levelQuery) &&
+                levelMatcher.matches(entry.chart) &&
                 filters.matchesConstant(entry.chart.levelValue) &&
                 entry.matchesSearch(normalizedQuery, designerAliases) &&
                 filters.status.matches(entry.score) &&
                 (filters.songType == null || entry.chart.songType == filters.songType) &&
-                filters.matchesScore(entry.score) &&
-                filters.favorite.matches(ChartIdentity.from(entry.chart).stableKey() in favorites)
+                filters.matchesScore(entry) &&
+                (filters.favorite == FavoriteFilter.All || filters.favorite.matches(entry.stableKey in favorites))
+            if (!matches) return@forEachIndexed
+            matched++
+            if (items.size < limit) items += ChartQueryItem(entry.chart, entry.score)
+            if (entry.score != null) played++
+            entry.rank?.let { ranks[it.ordinal]++ }
+            entry.fullCombo?.let { combos[it.ordinal]++ }
+            entry.fullSync?.let { syncs[it.ordinal]++ }
         }
-        val items = matched
-            .sortedWith(filters.sort.comparator())
-            .take(limit)
-            .map { entry -> ChartQueryItem(entry.chart, entry.score) }
         return ChartQueryResult(
             items = items,
-            matchingCount = matched.size,
+            matchingCount = matched,
             stats = ChartQueryStats(
-                totalCharts = matched.size,
-                playedCharts = matched.count { it.score != null },
-                rankCounts = matched.mapNotNull { entry ->
-                    entry.score?.let { AchievementRank.fromAchievement(it.achievement) }
-                }.groupingBy { it }.eachCount(),
-                fullComboCounts = matched.mapNotNull { FullComboStatus.fromWireValue(it.score?.fc) }
-                    .groupingBy { it }.eachCount(),
-                fullSyncCounts = matched.mapNotNull { FullSyncStatus.fromWireValue(it.score?.fs) }
-                    .groupingBy { it }.eachCount(),
+                totalCharts = matched,
+                playedCharts = played,
+                rankCounts = AchievementRank.entries.filter { ranks[it.ordinal] > 0 }.associateWith { ranks[it.ordinal] },
+                fullComboCounts = FullComboStatus.entries.filter { combos[it.ordinal] > 0 }.associateWith { combos[it.ordinal] },
+                fullSyncCounts = FullSyncStatus.entries.filter { syncs[it.ordinal] > 0 }.associateWith { syncs[it.ordinal] },
             ),
         )
     }
@@ -166,12 +183,13 @@ private fun ChartQueryFilters.matchesConstant(value: Double?): Boolean =
     (constantMin == null || (value != null && value >= constantMin)) &&
         (constantMax == null || (value != null && value <= constantMax))
 
-private fun ChartQueryFilters.matchesScore(score: ScoreRecord?): Boolean {
+private fun ChartQueryFilters.matchesScore(entry: IndexedChart): Boolean {
+    val score = entry.score
     if (achievementMin != null && (score == null || score.achievement < achievementMin)) return false
     if (achievementMax != null && (score == null || score.achievement > achievementMax)) return false
-    if (rank != null && (score == null || AchievementRank.fromAchievement(score.achievement) != rank)) return false
-    if (fullCombo != null && FullComboStatus.fromWireValue(score?.fc) != fullCombo) return false
-    if (fullSync != null && FullSyncStatus.fromWireValue(score?.fs) != fullSync) return false
+    if (rank != null && entry.rank != rank) return false
+    if (fullCombo != null && entry.fullCombo != fullCombo) return false
+    if (fullSync != null && entry.fullSync != fullSync) return false
     return true
 }
 
@@ -183,6 +201,12 @@ internal data class IndexedChart(
     val normalizedGenre: String,
     val normalizedTitle: String,
     val searchableText: String,
+    val stableKey: String = ChartIdentity.from(chart).stableKey(),
+    val rank: AchievementRank? = score?.let { AchievementRank.fromAchievement(it.achievement) },
+    val fullCombo: FullComboStatus? = FullComboStatus.fromWireValue(score?.fc),
+    val fullSync: FullSyncStatus? = FullSyncStatus.fromWireValue(score?.fs),
+    val japaneseGap: Double? = chart.japaneseConstantGap(),
+    val fitGap: Double? = chart.fitGap(),
 ) {
     fun matchesSearch(normalizedQuery: String, designerAliases: Set<String>): Boolean =
         normalizedQuery.isBlank() ||
@@ -331,16 +355,16 @@ internal enum class ChartSort(val label: String) {
         val primary = when (this) {
             JapaneseConstantAsc -> compareBy<IndexedChart> { it.chart.japaneseConstant ?: Double.POSITIVE_INFINITY }
             JapaneseConstantDesc -> compareByDescending<IndexedChart> { it.chart.japaneseConstant ?: Double.NEGATIVE_INFINITY }
-            JapaneseGapAsc -> compareBy<IndexedChart> { it.chart.japaneseConstantGap() ?: Double.POSITIVE_INFINITY }
-            JapaneseGapDesc -> compareByDescending<IndexedChart> { it.chart.japaneseConstantGap() ?: Double.NEGATIVE_INFINITY }
+            JapaneseGapAsc -> compareBy<IndexedChart> { it.japaneseGap ?: Double.POSITIVE_INFINITY }
+            JapaneseGapDesc -> compareByDescending<IndexedChart> { it.japaneseGap ?: Double.NEGATIVE_INFINITY }
             PlayCountAsc -> compareBy<IndexedChart> { it.score?.playCount == null }
                 .thenBy { it.score?.playCount ?: 0 }
             PlayCountDesc -> compareBy<IndexedChart> { it.score?.playCount == null }
                 .thenByDescending { it.score?.playCount ?: 0 }
             FittedAsc -> compareBy<IndexedChart> { it.chart.fittedConstant ?: Double.POSITIVE_INFINITY }
             FittedDesc -> compareByDescending<IndexedChart> { it.chart.fittedConstant ?: Double.NEGATIVE_INFINITY }
-            FitGapAsc -> compareBy<IndexedChart> { it.chart.fitGap() ?: Double.POSITIVE_INFINITY }
-            FitGapDesc -> compareByDescending<IndexedChart> { it.chart.fitGap() ?: Double.NEGATIVE_INFINITY }
+            FitGapAsc -> compareBy<IndexedChart> { it.fitGap ?: Double.POSITIVE_INFINITY }
+            FitGapDesc -> compareByDescending<IndexedChart> { it.fitGap ?: Double.NEGATIVE_INFINITY }
             RatingAsc -> compareBy<IndexedChart> { it.rating ?: Int.MAX_VALUE }
             SongIdDesc -> compareByDescending<IndexedChart> { it.chart.songId }.thenBy { it.chart.levelIndex }
             ConstantDesc -> compareByDescending<IndexedChart> { it.chart.levelValue ?: -1.0 }
@@ -388,36 +412,32 @@ internal enum class ChartSortKind(val label: String) {
 
 private fun ChartRecord.fitGap(): Double? = fittedConstant?.let { fitted -> levelValue?.minus(fitted) }
 
-private fun ChartRecord.matchesLevel(query: String): Boolean {
-    val trimmed = query.trim()
-    if (trimmed.isBlank()) return true
-    if (!isValidLevelQuery(trimmed)) return true
-    val numeric = trimmed.toDoubleOrNull()
-    if (numeric != null && trimmed.contains(".")) {
-        return levelValue?.let { kotlin.math.abs(it - numeric) < 0.0001 } == true
-    }
-
-    val normalized = normalizeQuery(trimmed)
-    val isPlusLevel = normalized.endsWith("+")
-    val baseLevel = normalized.removeSuffix("+").toIntOrNull()
-    if (baseLevel != null) {
-        if (level.equals(trimmed, ignoreCase = true)) return true
-        val value = levelValue ?: return false
-        return if (isPlusLevel) {
-            value >= baseLevel + 0.6 - 0.0001 && value <= baseLevel + 0.9 + 0.0001
-        } else {
-            value >= baseLevel.toDouble() - 0.0001 && value <= baseLevel + 0.5 + 0.0001
+/** Parse the user's level once, rather than regex/normalize/parse it for every chart. */
+private class ChartLevelMatcher(query: String) {
+    private val text = query.trim()
+    private val unrestricted = text.isBlank() || !isValidLevelQuery(text)
+    private val exact = text.contains('.')
+    private val numeric = text.toDoubleOrNull()
+    private val plus = text.endsWith('+')
+    private val base = text.removeSuffix("+").toIntOrNull()
+    fun matches(chart: ChartRecord): Boolean {
+        if (unrestricted) return true
+        if (exact && numeric != null) return chart.levelValue?.let { kotlin.math.abs(it - numeric) < .0001 } == true
+        if (chart.level.equals(text, ignoreCase = true)) return true
+        if (base != null) {
+            val value = chart.levelValue ?: return false
+            return if (plus) value >= base + .6 - .0001 && value <= base + .9 + .0001
+            else value >= base - .0001 && value <= base + .5 + .0001
         }
+        return false
     }
-
-    return level.equals(trimmed, ignoreCase = true)
 }
 
+private val EXACT_CONSTANT_PATTERN = Regex("^(?:[1-9]|1[0-5])\\.\\d$")
 internal fun isValidLevelQuery(query: String): Boolean {
     val trimmed = query.trim()
     if (trimmed.isEmpty()) return true
-    val exactConstant = Regex("^(?:[1-9]|1[0-5])\\.\\d$")
-    if (exactConstant.matches(trimmed)) {
+    if (EXACT_CONSTANT_PATTERN.matches(trimmed)) {
         return trimmed.toDoubleOrNull()?.let { it in 1.0..15.0 } == true
     }
     if (trimmed.endsWith('+')) {

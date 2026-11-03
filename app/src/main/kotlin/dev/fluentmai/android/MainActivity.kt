@@ -30,7 +30,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.key
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -94,6 +94,12 @@ import dev.fluentmai.android.feature.scores.B50PosterScreen
 import dev.fluentmai.android.feature.scores.ComponentEditor
 import dev.fluentmai.android.feature.scores.ComponentEditorDialog
 import dev.fluentmai.android.feature.scores.LocalChartPlayCounts
+import dev.fluentmai.android.feature.scores.LocalChartPlayCountIndex
+import dev.fluentmai.android.feature.scores.indexChartPlayCounts
+import dev.fluentmai.android.feature.scores.ConstantSyncStatus
+import dev.fluentmai.android.feature.scores.LocalConstantSyncStatus
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import dev.fluentmai.android.feature.scores.LocalComponentSettingsState
 import dev.fluentmai.android.feature.scores.ProvideComponentSettings
 import dev.fluentmai.android.feature.scores.rememberResetChartFilters
@@ -314,8 +320,8 @@ private fun FluentMaiApp(
     val resetChartFilters = rememberResetChartFilters()
     AppUpdatePrompt(automaticUpdates)
     val startupStartedAtMs = remember { SystemClock.elapsedRealtime() }
-    val hookStatus by WahlapHookBridge.status.collectAsState()
-    val isHookRunning by WahlapHookBridge.vpnRunning.collectAsState()
+    val hookStatus by WahlapHookBridge.status.collectAsStateWithLifecycle()
+    val isHookRunning by WahlapHookBridge.vpnRunning.collectAsStateWithLifecycle()
     var selectedTab by rememberSaveable { mutableStateOf(AppTab.Home) }
     LaunchedEffect(openImportRequest) {
         if (openImportRequest > 0) selectedTab = AppTab.Import
@@ -337,16 +343,17 @@ private fun FluentMaiApp(
     val japaneseStore = remember { JapaneseConstantStore(context.applicationContext) }
     var japaneseSnapshot by remember { mutableStateOf<JapaneseConstantSnapshot?>(null) }
     var japaneseStatus by remember { mutableStateOf("尚未同步") }
-    val chartRecords = remember(rawChartRecords, fittedSnapshot, japaneseSnapshot, japaneseStatus) {
-        rawChartRecords.map { chart -> chart.copy(
-            fittedConstant = fittedSnapshot?.values?.get(fittedChartKey(chart.songId, chart.songType, chart.levelIndex)),
-            fittedUpdatedAt = fittedSnapshot?.updatedAt,
-            japaneseConstant = japaneseSnapshot?.catalog?.find(chart),
-            japaneseConstantCheckedAt = japaneseSnapshot?.checkedAt,
-            japaneseConstantSourceModifiedAt = japaneseSnapshot?.sourceModifiedAt?.takeIf { it > 0 },
-            japaneseConstantStatus = japaneseStatus,
-        ) }
+    var chartRecords by remember { mutableStateOf<List<ChartRecord>>(emptyList()) }
+    LaunchedEffect(rawChartRecords, fittedSnapshot?.values, japaneseSnapshot?.catalog?.values) {
+        val source = rawChartRecords
+        val fitted = fittedSnapshot?.values
+        val japanese = japaneseSnapshot?.catalog
+        chartRecords = withContext(Dispatchers.Default) {
+            val task = currentCoroutineContext()
+            enrichChartConstants(source, fitted, japanese) { task.ensureActive() }
+        }
     }
+    val playCountIndex = remember(playCounts) { indexChartPlayCounts(playCounts) }
     componentEditor?.let { editor ->
         ComponentEditorDialog(editor, charts = chartRecords) { componentEditor = null }
     }
@@ -405,12 +412,12 @@ private fun FluentMaiApp(
     var uploadProgressText by remember { mutableStateOf<String?>(null) }
     var uploadProgressFraction by remember { mutableStateOf<Float?>(null) }
     var wahlapCookieInput by remember { mutableStateOf("") }
-    val authTask by ImportTaskStore.state.collectAsState()
+    val authTask by ImportTaskStore.state.collectAsStateWithLifecycle()
     val diagnosticStore = remember { ImportDiagnosticRuntime.get(context) }
-    val diagnosticReport by diagnosticStore.latest.collectAsState()
-    val diagnosticStorageFailed by diagnosticStore.storageFailed.collectAsState()
+    val diagnosticReport by diagnosticStore.latest.collectAsStateWithLifecycle()
+    val diagnosticStorageFailed by diagnosticStore.storageFailed.collectAsStateWithLifecycle()
     val exportDiagnostic = rememberExportImportDiagnostic(context, diagnosticStore)
-    val quickAuthState by quickAuth.state.collectAsState()
+    val quickAuthState by quickAuth.state.collectAsStateWithLifecycle()
     var isImporting by remember { mutableStateOf(false) }
     var isUploading by remember { mutableStateOf(false) }
     var isSettingsOpen by rememberSaveable { mutableStateOf(false) }
@@ -429,14 +436,15 @@ private fun FluentMaiApp(
 
     suspend fun refreshState() {
         val startedAt = SystemClock.elapsedRealtime()
-        scoreCount = repository.scoreCount()
-        scores = repository.scores()
-        playCounts = repository.playCounts()
-        quarantineCount = repository.quarantineCount()
-        quarantineRecords = repository.quarantineRecords()
-        ratingHistory = repository.ratingHistory()
-        playRecords = repository.playRecords()
-        lastImport = repository.latestImportBatch()
+        val snapshot = withContext(Dispatchers.IO) { PlayerStateSnapshot.load(repository) }
+        scoreCount = snapshot.scores.size
+        scores = snapshot.scores
+        playCounts = snapshot.playCounts
+        quarantineCount = snapshot.quarantine.size
+        quarantineRecords = snapshot.quarantine
+        ratingHistory = snapshot.ratingHistory
+        playRecords = snapshot.playRecords
+        lastImport = snapshot.lastImport
         isScoreStateLoaded = true
         Log.i(
             TAG,
@@ -467,10 +475,13 @@ private fun FluentMaiApp(
         scope.launch {
             val startedAt = SystemClock.elapsedRealtime()
             isChartCatalogLoading = true
-            val localSnapshot = withContext(Dispatchers.IO) { loadLocalChartCatalog() }
+            val localPrepared = withContext(Dispatchers.IO) { loadLocalChartCatalog()?.let {
+                Triple(it, it.catalog.charts(), it.catalog.majorVersions())
+            } }
+            val localSnapshot = localPrepared?.first
             if (localSnapshot != null) {
-                rawChartRecords = localSnapshot.catalog.charts()
-                chartMajorVersions = localSnapshot.catalog.majorVersions()
+                rawChartRecords = localPrepared.second
+                chartMajorVersions = localPrepared.third
                 Log.i(
                     TAG,
                     "Local song catalog ready in ${SystemClock.elapsedRealtime() - startedAt}ms: " +
@@ -495,9 +506,12 @@ private fun FluentMaiApp(
             try {
                 val networkStartedAt = SystemClock.elapsedRealtime()
                 Log.i(TAG, "LXNS song catalog background refresh started")
-                val networkSnapshot = withContext(Dispatchers.IO) { refreshChartCatalog() }
-                rawChartRecords = networkSnapshot.catalog.charts()
-                chartMajorVersions = networkSnapshot.catalog.majorVersions()
+                val networkPrepared = withContext(Dispatchers.IO) { refreshChartCatalog().let {
+                    Triple(it, it.catalog.charts(), it.catalog.majorVersions())
+                } }
+                val networkSnapshot = networkPrepared.first
+                rawChartRecords = networkPrepared.second
+                chartMajorVersions = networkPrepared.third
                 Log.i(
                     TAG,
                     "LXNS song catalog background refresh completed in " +
@@ -567,7 +581,7 @@ private fun FluentMaiApp(
                 lastUploadResult = result
                 uploadStatus = result.toUploadRunStatus()
                 uploadProgressText = result.message
-                uploadProgressFraction = if (result.success || result.hasCloudLocalDiff) 1f else uploadProgressFraction
+                uploadProgressFraction = if (result.success || result.hasCloudLocalDiff || result.completedWithSkippedScores) 1f else uploadProgressFraction
                 Log.i(TAG, "Diving Fish upload completed: ${result.safeSummary()}")
             } catch (error: Exception) {
                 val safeMessage = redactMessage(error.message ?: error::class.java.simpleName)
@@ -610,7 +624,7 @@ private fun FluentMaiApp(
                 lastUploadResult = result
                 uploadStatus = result.toUploadRunStatus()
                 uploadProgressText = result.message
-                uploadProgressFraction = if (result.success || result.hasCloudLocalDiff) 1f else uploadProgressFraction
+                uploadProgressFraction = if (result.success || result.hasCloudLocalDiff || result.completedWithSkippedScores) 1f else uploadProgressFraction
                 Log.i(TAG, "Diving Fish rebuild completed: ${result.safeSummary()}")
             } catch (error: Exception) {
                 val safeMessage = redactMessage(error.message ?: error::class.java.simpleName)
@@ -651,9 +665,9 @@ private fun FluentMaiApp(
                     }
                 }
                 lastUploadResult = result
-                uploadStatus = if (result.success) UploadRunStatus.Success else UploadRunStatus.Failed
+                uploadStatus = result.toUploadRunStatus()
                 uploadProgressText = result.message
-                uploadProgressFraction = if (result.success) 1f else uploadProgressFraction
+                uploadProgressFraction = if (result.success || result.completedWithSkippedScores) 1f else uploadProgressFraction
                 Log.i(TAG, "LXNS upload completed: ${result.safeSummary()}")
             } catch (error: Exception) {
                 val safeMessage = redactMessage(error.message ?: error::class.java.simpleName)
@@ -687,7 +701,9 @@ private fun FluentMaiApp(
         }
     }
 
-    LaunchedEffect(Unit) {
+    var handledImportExecution by remember { mutableStateOf<Long?>(null) }
+    LaunchedEffect(lifecycle) {
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
         ImportTaskStore.state.collect { task ->
             isImporting = task.phase == ImportTaskPhase.Running
             importProgress = task.progress
@@ -704,10 +720,12 @@ private fun FluentMaiApp(
                     else -> ImportRunStatus.Failed
                 }
             }
-            if (task.phase == ImportTaskPhase.Finished) {
+            if (task.phase == ImportTaskPhase.Finished && task.executionId != handledImportExecution) {
                 refreshState()
+                handledImportExecution = task.executionId
                 if (task.succeeded) automaticRatingRequestId += 1
             }
+        }
         }
     }
 
@@ -726,7 +744,7 @@ private fun FluentMaiApp(
 
     LaunchedEffect(isScoreStateLoaded, scores, chartRecords) {
         if (!isScoreStateLoaded) return@LaunchedEffect
-        val unmatchedScoreCount = unmatchedScoreCount(scores, chartRecords)
+        val unmatchedScoreCount = withContext(Dispatchers.Default) { unmatchedScoreCount(scores, chartRecords) }
         val ratingReady = scores.isNotEmpty() && chartRecords.isNotEmpty() && unmatchedScoreCount < scores.size
         Log.i(
             TAG,
@@ -834,6 +852,10 @@ private fun FluentMaiApp(
         val modifier = Modifier.padding(innerPadding)
         screenStateHolder.SaveableStateProvider(screenStateKey) {
             if (selectedChartIdentity != null) {
+                CompositionLocalProvider(LocalConstantSyncStatus provides ConstantSyncStatus(
+                    fittedSnapshot?.updatedAt, japaneseSnapshot?.checkedAt,
+                    japaneseSnapshot?.sourceModifiedAt?.takeIf { it > 0 }, japaneseStatus,
+                )) {
                 ChartDetailScreen(
                     playCounts = playCounts,
                     identity = selectedChartIdentity,
@@ -859,6 +881,7 @@ private fun FluentMaiApp(
                     onChartSelected = selectChart,
                     modifier = modifier,
                 )
+                }
             } else if (selectedTab == AppTab.Home && showB50Poster && experimentalFeatures) {
                 B50PosterScreen(
                     scores = scores, charts = chartRecords, majorVersions = chartMajorVersions,
@@ -968,7 +991,8 @@ private fun FluentMaiApp(
                     modifier = modifier,
                 )
 
-                AppTab.Charts -> CompositionLocalProvider(LocalChartPlayCounts provides playCounts) { ChartQueryScreen(
+                AppTab.Charts -> CompositionLocalProvider(LocalChartPlayCounts provides playCounts,
+                    LocalChartPlayCountIndex provides playCountIndex) { ChartQueryScreen(
                     charts = chartRecords,
                     scores = scores,
                     majorVersions = chartMajorVersions,
@@ -1150,6 +1174,8 @@ private enum class UploadRunStatus(val label: String) {
     Idle("未开始"),
     Uploading("上传中"),
     Success("成功"),
+    PartialUpload("部分上传，部分谱面平台暂不支持"),
+    Unsupported("未上传，平台暂不支持这些谱面"),
     CloudMismatch("已上传，校验不一致"),
     Failed("失败"),
 }
@@ -1173,6 +1199,7 @@ private fun RealWahlapImportResult.summaryText(): String =
 private fun MaimaiUploadResult.safeSummary(): String =
     "platform=${platform.name} success=$success status=$statusCode uploaded=$uploadedScoreCount " +
         "updated=$updatedCount created=$createdCount " +
+        "unsupported=${skippedScores.size} compatibilityComplete=$completedWithSkippedScores " +
         "cloudOnly=${syncDiff?.cloudOnly?.size ?: 0} localOnly=${syncDiff?.localOnly?.size ?: 0} " +
         "mismatched=${syncDiff?.valueMismatches?.size ?: 0}"
 
@@ -1183,6 +1210,8 @@ private fun MaimaiUploadResult.summaryText(): String =
 private fun MaimaiUploadResult.toUploadRunStatus(): UploadRunStatus =
     when {
         success -> UploadRunStatus.Success
+        completedWithSkippedScores && uploadedScoreCount > 0 -> UploadRunStatus.PartialUpload
+        completedWithSkippedScores -> UploadRunStatus.Unsupported
         hasCloudLocalDiff -> UploadRunStatus.CloudMismatch
         else -> UploadRunStatus.Failed
     }
@@ -1190,6 +1219,8 @@ private fun MaimaiUploadResult.toUploadRunStatus(): UploadRunStatus =
 private fun MaimaiUploadResult.displayStatusText(): String =
     when {
         success -> "成功"
+        completedWithSkippedScores && uploadedScoreCount > 0 -> "部分上传"
+        completedWithSkippedScores -> "平台暂不支持"
         hasCloudLocalDiff -> "已上传，校验不一致"
         else -> "失败"
     }

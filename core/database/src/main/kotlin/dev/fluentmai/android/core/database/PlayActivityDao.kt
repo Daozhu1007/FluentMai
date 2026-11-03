@@ -14,10 +14,14 @@ data class PlayRecordEntity(@PrimaryKey val id: String, val songId: Int?, val ti
 data class ChartPlayCountEntity(val title: String, val songType: String, val difficulty: String, val count: Int,
     @ColumnInfo(defaultValue = "0") val isUpperBound: Boolean = false)
 
+data class ObservedChartPlayCount(val title: String, val songType: String, val difficulty: String, val count: Int)
+
 @Dao
 interface PlayActivityDao {
     @Query("SELECT * FROM play_records ORDER BY playedAt DESC")
     suspend fun records(): List<PlayRecordEntity>
+    @Query("SELECT title, songType, difficulty, COUNT(*) AS count FROM play_records GROUP BY title, songType, difficulty")
+    suspend fun observedCounts(): List<ObservedChartPlayCount>
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun add(records: List<PlayRecordEntity>)
     @Query("SELECT * FROM chart_play_counts")

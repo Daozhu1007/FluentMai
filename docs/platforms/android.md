@@ -29,6 +29,12 @@ Unix/macOS:
 
 The debug APK is generated under `app/build/outputs/apk/debug/`.
 
+For performance testing and Android publication, build `:app:assembleRelease`. The optimized APK is
+generated under `app/build/outputs/apk/release/`; it disables debugging and enables R8 code and
+resource shrinking. This build currently retains the existing Beta signing identity for compatible
+updates. Preserve its `app/build/outputs/mapping/release/mapping.txt` for error-stack retracing.
+Debug builds are for development, not performance comparisons. See [performance notes](../android-performance.md).
+
 ## Data and privacy
 
 Android stores validated score data in its local Room database. Import validation, deduplication, and quarantine are Android product features. Diving Fish and LXNS upload tokens are encrypted with Android Keystore-backed AES-GCM before being saved in app-private preferences, while raw import pages, Wahlap authorization URLs, and Cookie import values are not persisted.

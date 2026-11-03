@@ -19,11 +19,13 @@ class JapaneseConstantStoreTest {
             if (calls++ == 0) { assertNull(etag); JapaneseConstantResponse(200, json, "v1", 500) }
             else { assertEquals("v1", etag); JapaneseConstantResponse(304) }
         }, now = { time }, minimumEntries = 1)
-        assertEquals(1000L, store.refresh().checkedAt)
+        val first = store.refresh()
+        assertEquals(1000L, first.checkedAt)
         time = 2000
         val updated = store.refresh()
         assertEquals(2000L, updated.checkedAt)
         assertEquals(500L, updated.sourceModifiedAt)
+        assertSame(first.catalog, updated.catalog)
         assertEquals(1, store.cached()!!.catalog.values.size)
     }
 

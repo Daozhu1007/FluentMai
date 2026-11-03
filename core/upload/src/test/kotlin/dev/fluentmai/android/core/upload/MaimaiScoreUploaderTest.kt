@@ -351,6 +351,278 @@ class MaimaiScoreUploaderTest {
     }
 
     @Test
+    fun lxnsMissingRemasterDoesNotBlockOtherChartsOrChangeLocalScores() {
+        val remaster = score(songId = 383, title = "Link", difficulty = Difficulty.RE_MASTER)
+        val master = score(songId = 383, title = "Link")
+        val dx = remaster.copy(id = "link-dx", songType = SongType.DX)
+        val scores = listOf(master, remaster, dx)
+        val original = scores.toList()
+        val transport = RecordingTransport(
+            MaimaiUploadHttpResponse(400, """{"success":false,"message":"invalid score (id: 383, type: standard, level_index: 4): difficulty not found"}"""),
+            MaimaiUploadHttpResponse(200, """{"success":true}"""),
+        )
+        val progress = mutableListOf<MaimaiUploadProgress>()
+
+        val result = MaimaiScoreUploader(transport = transport).uploadToLxns("lxns-token", scores, progress::add)
+
+        assertEquals(false, result.success)
+        assertEquals(true, result.completedWithSkippedScores)
+        assertEquals(2, result.uploadedScoreCount)
+        assertEquals("Link", result.skippedScores.single().title)
+        assertEquals(4, result.skippedScores.single().levelIndex)
+        assertEquals(true, result.message.contains("Re:MASTER"))
+        assertEquals(true, result.message.contains("已保留本地数据"))
+        assertEquals(2, transport.requests.size)
+        val retried = JSONObject(transport.requests.last().body).getJSONArray("scores")
+        assertEquals(2, retried.length())
+        assertEquals(3, retried.getJSONObject(0).getInt("level_index"))
+        assertEquals("dx", retried.getJSONObject(1).getString("type"))
+        assertEquals(original, scores)
+        assertEquals(1f, progress.last().fraction)
+    }
+
+    @Test
+    fun lxnsHandlesValidationFailureInsideHttp200AndRetriesNextUpload() {
+        val scores = listOf(score(songId = 383, title = "Link", difficulty = Difficulty.RE_MASTER), score())
+        val transport = RecordingTransport(
+            MaimaiUploadHttpResponse(200, """{"success":false,"code":400,"message":"invalid score (id: 383, type: standard, level_index: 4): difficulty not found"}"""),
+            MaimaiUploadHttpResponse(200, """{"success":true}"""),
+            MaimaiUploadHttpResponse(200, """{"success":true}"""),
+        )
+        val uploader = MaimaiScoreUploader(transport = transport)
+
+        assertEquals(1, uploader.uploadToLxns("lxns-token", scores).skippedScores.size)
+        val next = uploader.uploadToLxns("lxns-token", scores)
+
+        assertEquals(true, next.success)
+        assertEquals(false, next.completedWithSkippedScores)
+        assertEquals(2, next.uploadedScoreCount)
+        assertEquals(2, JSONObject(transport.requests.last().body).getJSONArray("scores").length())
+    }
+
+    @Test
+    fun lxnsIsolatesMissingChartsWhenServerDoesNotIdentifyThem() {
+        val transport = RecordingTransport(
+            MaimaiUploadHttpResponse(400, """{"message":"difficulty not found"}"""),
+            MaimaiUploadHttpResponse(400, """{"message":"difficulty not found"}"""),
+            MaimaiUploadHttpResponse(200, """{"success":true}"""),
+        )
+        val result = MaimaiScoreUploader(transport = transport).uploadToLxns(
+            "lxns-token", listOf(score(title = "Link", difficulty = Difficulty.RE_MASTER), score()),
+        )
+
+        assertEquals(true, result.completedWithSkippedScores)
+        assertEquals(1, result.uploadedScoreCount)
+        assertEquals("Link", result.skippedScores.single().title)
+        assertEquals(3, transport.requests.size)
+    }
+
+    @Test
+    fun lxnsDoesNotSkipAChartWhenErrorIdentifiesSomethingOutsideTheBatch() {
+        val transport = RecordingTransport(
+            MaimaiUploadHttpResponse(400, """{"message":"invalid score (id: 383, type: standard, level_index: 4): difficulty not found"}"""),
+        )
+        val result = MaimaiScoreUploader(transport = transport).uploadToLxns("token", listOf(score(), score(title = "Other")))
+
+        assertEquals(false, result.success)
+        assertEquals(false, result.completedWithSkippedScores)
+        assertEquals(0, result.uploadedScoreCount)
+        assertEquals(0, result.skippedScores.size)
+        assertEquals(1, transport.requests.size)
+    }
+
+    @Test
+    fun lxnsDoesNotHideAuthenticationInvalidScoreRateLimitOrServerFailures() {
+        val failures = listOf(
+            MaimaiUploadHttpResponse(401, """{"message":"invalid token"}"""),
+            MaimaiUploadHttpResponse(403, """{"message":"forbidden"}"""),
+            MaimaiUploadHttpResponse(400, """{"message":"invalid score (id: 834, type: standard, level_index: 3): achievements out of range"}"""),
+            MaimaiUploadHttpResponse(429, "too many requests"),
+            MaimaiUploadHttpResponse(503, "difficulty not found"),
+        )
+        failures.forEach { response ->
+            val transport = RecordingTransport(response)
+            val result = MaimaiScoreUploader(transport = transport).uploadToLxns("token", listOf(score(), score(title = "Other")))
+            assertEquals(false, result.success)
+            assertEquals(false, result.completedWithSkippedScores)
+            assertEquals(0, result.uploadedScoreCount)
+            assertEquals(0, result.skippedScores.size)
+            assertEquals(1, transport.requests.size)
+        }
+    }
+
+    @Test
+    fun lxnsAllUnsupportedIsNotReportedAsSuccessfullyUploaded() {
+        val transport = RecordingTransport(MaimaiUploadHttpResponse(400, """{"message":"difficulty not found"}"""))
+        val result = MaimaiScoreUploader(transport = transport).uploadToLxns("token", listOf(score()))
+        assertEquals(false, result.success)
+        assertEquals(true, result.completedWithSkippedScores)
+        assertEquals(0, result.uploadedScoreCount)
+        assertEquals(1, result.skippedScores.size)
+    }
+
+    @Test
+    fun lxnsCompatibilityDoesNotHideLaterTokenFailuresOrExposeSecrets() {
+        val transport = RecordingTransport(
+            MaimaiUploadHttpResponse(400, """{"message":"invalid score (id: 383, type: standard, level_index: 4): difficulty not found X-User-Token=secret-value"}"""),
+            MaimaiUploadHttpResponse(401, """{"message":"invalid token"}"""),
+        )
+        val result = MaimaiScoreUploader(transport = transport).uploadToLxns(
+            "token", listOf(score(songId = 383, title = "Link", difficulty = Difficulty.RE_MASTER), score()),
+        )
+        assertEquals(false, result.success)
+        assertEquals(false, result.completedWithSkippedScores)
+        assertEquals(401, result.statusCode)
+        assertEquals(0, result.uploadedScoreCount)
+        assertEquals(1, result.skippedScores.size)
+        assertEquals(false, result.message.contains("secret-value"))
+        assertEquals(false, result.skippedScores.single().reason.contains("secret-value"))
+    }
+
+    @Test
+    fun lxnsOversizedBatchesSplitWithoutSkippingAnyScores() {
+        val transport = RecordingTransport(
+            MaimaiUploadHttpResponse(413, "payload too large"),
+            MaimaiUploadHttpResponse(200, """{"success":true}"""),
+            MaimaiUploadHttpResponse(200, """{"success":true}"""),
+        )
+        val result = MaimaiScoreUploader(transport = transport).uploadToLxns("token", listOf(score(), score(title = "Other")))
+        assertEquals(true, result.success)
+        assertEquals(2, result.uploadedScoreCount)
+        assertEquals(0, result.skippedScores.size)
+        assertEquals(listOf(2, 1, 1), transport.requests.map { JSONObject(it.body).getJSONArray("scores").length() })
+    }
+
+    @Test
+    fun compatibilityChecksTheActualErrorMessageNotUnrelatedJsonFields() {
+        val transport = RecordingTransport(MaimaiUploadHttpResponse(400, """{"message":"invalid token","debug":"difficulty not found"}"""))
+        val result = MaimaiScoreUploader(transport = transport).uploadToLxns("token", listOf(score()))
+        assertEquals(false, result.completedWithSkippedScores)
+        assertEquals(0, result.skippedScores.size)
+        assertEquals("invalid token", result.message)
+    }
+
+    @Test
+    fun lxnsFailureCountsOnlyPreviouslyAcceptedBatches() {
+        val transport = RecordingTransport(
+            MaimaiUploadHttpResponse(200, """{"success":true}"""),
+            IOException("connection reset"),
+        )
+        val progress = mutableListOf<MaimaiUploadProgress>()
+        val result = MaimaiScoreUploader(transport = transport).uploadToLxns(
+            "token", (1..201).map { score(title = "Song $it") }, progress::add,
+        )
+        assertEquals(false, result.success)
+        assertEquals(false, result.completedWithSkippedScores)
+        assertEquals(200, result.uploadedScoreCount)
+        assertEquals(0, result.statusCode)
+        assertEquals(true, progress.last().fraction < 1f)
+    }
+
+    @Test
+    fun lxnsEmptyScoresNeedNoUploadAndHealthyBatchesAreCountedCorrectly() {
+        val transport = RecordingTransport(MaimaiUploadHttpResponse(200, """{"success":true}"""))
+        val uploader = MaimaiScoreUploader(transport = transport)
+        assertEquals(true, uploader.uploadToLxns("token", emptyList()).success)
+        assertEquals(0, transport.requests.size)
+        val result = uploader.uploadToLxns("token", (1..201).map { score(title = "Song $it") })
+        assertEquals(true, result.success)
+        assertEquals(201, result.uploadedScoreCount)
+        assertEquals(listOf(200, 1), transport.requests.map { JSONObject(it.body).getJSONArray("scores").length() })
+    }
+
+    @Test
+    fun divingFishMissingDifficultyDoesNotBlockHealthyRecords() {
+        val remaster = score(title = "Link", difficulty = Difficulty.RE_MASTER)
+        val healthy = score(title = "Healthy")
+        val transport = RecordingTransport(
+            MaimaiUploadHttpResponse(400, """{"message":"未找到乐曲 Link 的难度 4"}"""),
+            MaimaiUploadHttpResponse(400, """{"message":"未找到乐曲 Link 的难度 4"}"""),
+            MaimaiUploadHttpResponse(200, """{"updates":1,"creates":0}"""),
+            cloudRecords(listOf(healthy)),
+        )
+        val result = MaimaiScoreUploader(transport = transport).uploadToDivingFish("token", listOf(remaster, healthy))
+        assertEquals(false, result.success)
+        assertEquals(true, result.completedWithSkippedScores)
+        assertEquals(1, result.uploadedScoreCount)
+        assertEquals("Link", result.skippedScores.single().title)
+        assertEquals(false, transport.requests.any { it.method == "DELETE" })
+        assertEquals(4, transport.requests.size)
+    }
+
+    @Test
+    fun divingFishDetectsSilentlyIgnoredChartsUsingItsOwnCatalog() {
+        val remaster = score(title = "Link", difficulty = Difficulty.RE_MASTER)
+        val healthy = score(title = "Healthy")
+        val transport = RecordingTransport(
+            MaimaiUploadHttpResponse(200, """{"updates":1,"creates":0}"""),
+            cloudRecords(listOf(healthy)),
+            MaimaiUploadHttpResponse(200, """[{"title":"Link","type":"SD","ds":[6,8.2,10.7,12.5]},{"title":"Healthy","type":"SD","ds":[1,2,3,4]}]"""),
+        )
+        val result = MaimaiScoreUploader(transport = transport).uploadToDivingFish("token", listOf(remaster, healthy))
+        assertEquals(false, result.success)
+        assertEquals(true, result.completedWithSkippedScores)
+        assertEquals(1, result.uploadedScoreCount)
+        assertEquals("Link", result.skippedScores.single().title)
+        assertEquals(1, result.syncDiff?.localOnly?.size)
+        assertEquals("https://www.diving-fish.com/api/maimaidxprober/music_data", transport.requests.last().url)
+        assertEquals(null, transport.requests.last().headers["Import-Token"])
+    }
+
+    @Test
+    fun divingFishAllUnsupportedChartsStayLocalAndAreReportedAsNotUploaded() {
+        val transport = RecordingTransport(
+            MaimaiUploadHttpResponse(400, """{"message":"未找到乐曲 Link 的难度 4"}"""),
+            cloudRecords(emptyList()),
+        )
+        val result = MaimaiScoreUploader(transport = transport).uploadToDivingFish(
+            "token", listOf(score(title = "Link", difficulty = Difficulty.RE_MASTER)),
+        )
+        assertEquals(false, result.success)
+        assertEquals(true, result.completedWithSkippedScores)
+        assertEquals(0, result.uploadedScoreCount)
+        assertEquals(1, result.skippedScores.size)
+        assertEquals(true, result.message.contains("已保留本地数据"))
+    }
+
+    @Test
+    fun divingFishMissingChartDoesNotHideOtherCloudValueMismatches() {
+        val remaster = score(title = "Link", difficulty = Difficulty.RE_MASTER)
+        val healthy = score(title = "Healthy")
+        val transport = RecordingTransport(
+            MaimaiUploadHttpResponse(200, """{"updates":1}"""),
+            cloudRecords(listOf(healthy.copy(achievement = 99.0))),
+            MaimaiUploadHttpResponse(200, """[{"title":"Link","type":"SD","ds":[6,8.2,10.7,12.5]},{"title":"Healthy","type":"SD","ds":[1,2,3,4]}]"""),
+        )
+        val result = MaimaiScoreUploader(transport = transport).uploadToDivingFish("token", listOf(remaster, healthy))
+        assertEquals(false, result.success)
+        assertEquals(false, result.completedWithSkippedScores)
+        assertEquals(1, result.skippedScores.size)
+        assertEquals(1, result.syncDiff?.valueMismatches?.size)
+        assertEquals(true, result.message.contains("mismatched=1"))
+    }
+
+    @Test
+    fun divingFishNeverMasksUnexplainedCloudDifferencesAsCompatibilitySuccess() {
+        val remaster = score(title = "Link", difficulty = Difficulty.RE_MASTER)
+        val healthy = score(title = "Healthy")
+        val catalogs = listOf(
+            MaimaiUploadHttpResponse(200, """[{"title":"Link","type":"SD","ds":[6,8.2,10.7,12.5,13]}]"""),
+            MaimaiUploadHttpResponse(503, "unavailable"),
+            MaimaiUploadHttpResponse(200, """{"error":"bad catalog"}"""),
+        )
+        catalogs.forEach { catalog ->
+            val transport = RecordingTransport(
+                MaimaiUploadHttpResponse(200, """{"updates":1}"""), cloudRecords(listOf(healthy)), catalog,
+            )
+            val result = MaimaiScoreUploader(transport = transport).uploadToDivingFish("token", listOf(remaster, healthy))
+            assertEquals(false, result.success)
+            assertEquals(false, result.completedWithSkippedScores)
+            assertEquals(0, result.skippedScores.size)
+        }
+    }
+
+    @Test
     fun responseMessagesAreRedacted() {
         val transport = RecordingTransport(
             MaimaiUploadHttpResponse(

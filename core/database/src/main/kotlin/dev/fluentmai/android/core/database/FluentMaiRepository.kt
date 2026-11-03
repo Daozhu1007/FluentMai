@@ -21,11 +21,11 @@ class FluentMaiRepository(
 
     suspend fun scores(): List<ScoreRecord> {
         val counts = database.playActivityDao().counts().associateBy { Triple(it.title, it.songType, it.difficulty) }
-        val observed = database.playActivityDao().records().groupingBy { Triple(it.title, it.songType, it.difficulty) }.eachCount()
+        val observed = database.playActivityDao().observedCounts().associateBy { Triple(it.title, it.songType, it.difficulty) }
         return database.scoreRecordDao().getAll().map { entity ->
             val key = Triple(entity.title, entity.songType, entity.difficulty)
             entity.toModel().copy(playCount = counts[key]?.takeUnless { it.isUpperBound }?.count,
-                playCountUpperBound = counts[key]?.takeIf { it.isUpperBound }?.count, observedPlayCount = observed[key] ?: 0)
+                playCountUpperBound = counts[key]?.takeIf { it.isUpperBound }?.count, observedPlayCount = observed[key]?.count ?: 0)
         }
     }
 

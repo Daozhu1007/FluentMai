@@ -90,6 +90,7 @@ fun ChartDetailScreen(
 ) {
     val componentSettings = LocalComponentSettings.current
     val editing = LocalDetailEditor.current != null
+    val syncStatus = LocalConstantSyncStatus.current.takeUnless { editing }
     fun showSection(title: String) = editing || DetailAttributeGroups[title].orEmpty().any { it !in componentSettings.hiddenDetails }
     val chart = remember(identity, charts) {
         charts.firstOrNull { ChartIdentity.from(it) == identity }
@@ -192,10 +193,11 @@ fun ChartDetailScreen(
         }
         if (showSection("别名与数据来源")) item {
             DetailSection(title = "别名与数据来源") {
-                DetailValue("日服数据", "OTOGE DB（社区整理，非官方实时接口）\n${chart.japaneseConstantStatus}\n前台每 5 分钟检查；谱面页刷新可立即检查")
-                DetailValue("日服检查时间", chart.japaneseConstantCheckedAt?.asLocalTime() ?: "尚未成功同步")
-                DetailValue("日服源文件更新", chart.japaneseConstantSourceModifiedAt?.asLocalTime() ?: "来源未提供时间")
-                if (editing || chart.fittedUpdatedAt != null) DetailValue("水鱼拟合更新", chart.fittedUpdatedAt?.asLocalTime() ?: "示例更新时间")
+                DetailValue("日服数据", "OTOGE DB（社区整理，非官方实时接口）\n${syncStatus?.japaneseStatus ?: chart.japaneseConstantStatus}\n前台每 5 分钟检查；谱面页刷新可立即检查")
+                DetailValue("日服检查时间", (syncStatus?.japaneseCheckedAt ?: chart.japaneseConstantCheckedAt)?.asLocalTime() ?: "尚未成功同步")
+                DetailValue("日服源文件更新", (syncStatus?.japaneseSourceModifiedAt ?: chart.japaneseConstantSourceModifiedAt)?.asLocalTime() ?: "来源未提供时间")
+                val fittedAt = syncStatus?.fittedUpdatedAt ?: chart.fittedUpdatedAt
+                if (editing || fittedAt != null) DetailValue("水鱼拟合更新", fittedAt?.asLocalTime() ?: "示例更新时间")
                 DetailValue("别名", songAliases.takeIf { it.isNotEmpty() }?.joinToString("、") ?: "暂无已映射别名")
                 if (aliasStatus == null || editing) {
                     DetailValue("别名数据", "尚无本地缓存；基本字段搜索仍可用")

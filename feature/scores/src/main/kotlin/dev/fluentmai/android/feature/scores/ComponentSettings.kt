@@ -76,6 +76,12 @@ val LocalComponentSettings = staticCompositionLocalOf { ComponentSettings() }
 val LocalComponentSettingsState = staticCompositionLocalOf<ComponentSettingsState> { error("Missing component settings provider") }
 internal val LocalDetailEditor = staticCompositionLocalOf<((String) -> Unit)?> { null }
 val LocalChartPlayCounts = staticCompositionLocalOf<List<ChartPlayCount>> { emptyList() }
+data class ChartPlayCountKey(val title: String, val type: SongType, val difficulty: Difficulty)
+fun indexChartPlayCounts(counts: List<ChartPlayCount>): Map<ChartPlayCountKey, ChartPlayCount> = buildMap {
+    counts.forEach { count -> getOrPut(ChartPlayCountKey(count.title, count.songType, count.difficulty)) { count } }
+}
+// Null supports standalone component previews; an explicitly provided empty map is authoritative.
+val LocalChartPlayCountIndex = staticCompositionLocalOf<Map<ChartPlayCountKey, ChartPlayCount>?> { null }
 
 @Composable
 fun ProvideComponentSettings(content: @Composable () -> Unit) {

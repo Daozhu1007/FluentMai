@@ -28,13 +28,17 @@ internal class JapaneseConstantStore(
     private val minimumEntries: Int = 1000,
 ) {
     private val file = AtomicFile(File(context.applicationContext.filesDir, "japanese-chart-constants.json"))
+    private var memory: JapaneseConstantSnapshot? = null
 
-    @Synchronized fun cached(): JapaneseConstantSnapshot? = runCatching {
+    @Synchronized fun cached(): JapaneseConstantSnapshot? {
+        memory?.let { return it }
+        return runCatching {
         val root = JSONObject(file.openRead().bufferedReader().use { it.readText() })
         val data = root.getString("data")
         JapaneseConstantSnapshot(JapaneseConstantCatalog.parse(data), root.getLong("checkedAt"),
             root.optLong("sourceModifiedAt"), root.getString("endpoint"), root.optString("etag"), data)
-    }.getOrNull()
+        }.getOrNull()?.also { memory = it }
+    }
 
     @Synchronized fun refresh(): JapaneseConstantSnapshot {
         val previous = cached()
@@ -47,7 +51,7 @@ internal class JapaneseConstantStore(
                         previous.copy(checkedAt = now())
                     }
                     200 -> {
-                        val catalog = JapaneseConstantCatalog.parse(response.body)
+                        val catalog = if (previous != null && response.body == previous.json) previous.catalog else JapaneseConstantCatalog.parse(response.body)
                         require(catalog.values.size >= minimumEntries) { "数据过少" }
                         if (previous != null) {
                             require(catalog.values.size * 100L >= previous.catalog.values.size * 80L) { "拒绝残缺数据" }
@@ -72,7 +76,7 @@ internal class JapaneseConstantStore(
             .put("sourceModifiedAt", snapshot.sourceModifiedAt).put("endpoint", snapshot.endpoint)
             .put("etag", snapshot.etag).toString().toByteArray(Charsets.UTF_8)
         val output = file.startWrite()
-        try { output.write(bytes); file.finishWrite(output) }
+        try { output.write(bytes); file.finishWrite(output); memory = snapshot }
         catch (error: Exception) { file.failWrite(output); throw error }
     }
 

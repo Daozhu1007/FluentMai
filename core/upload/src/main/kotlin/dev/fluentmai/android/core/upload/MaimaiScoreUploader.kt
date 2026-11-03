@@ -20,6 +20,8 @@ data class MaimaiUploadResult(
     val updatedCount: Int = 0,
     val createdCount: Int = 0,
     val syncDiff: DivingFishSyncDiff? = null,
+    val skippedScores: List<SkippedUploadScore> = emptyList(),
+    val completedWithSkippedScores: Boolean = false,
 ) {
     val hasCloudLocalDiff: Boolean
         get() = syncDiff?.isEmpty == false
@@ -207,6 +209,7 @@ class MaimaiScoreUploader(
             progressPrefix = "上传水鱼",
             onProgress = onProgress,
         )
+        val explicitlySkipped = uploadResult.skippedRecords.unsupportedScores()
 
         if (!uploadResult.success) {
             return MaimaiUploadResult(
@@ -214,9 +217,10 @@ class MaimaiScoreUploader(
                 success = false,
                 statusCode = uploadResult.statusCode,
                 uploadedScoreCount = uploadResult.uploadedCount,
-                message = uploadResult.message,
+                message = uploadResult.message + explicitlySkipped.compatibilitySummary(),
                 updatedCount = uploadResult.updatedCount,
                 createdCount = uploadResult.createdCount,
+                skippedScores = explicitlySkipped,
             )
         }
 
@@ -230,19 +234,11 @@ class MaimaiScoreUploader(
                     message = "${uploadResult.message} Verification failed: ${safeThrowableMessage(error)}",
                     updatedCount = uploadResult.updatedCount,
                     createdCount = uploadResult.createdCount,
+                    skippedScores = explicitlySkipped,
                 )
             }
 
-        return MaimaiUploadResult(
-            platform = MaimaiUploadPlatform.DIVING_FISH,
-            success = verifyResult.isEmpty,
-            statusCode = uploadResult.statusCode,
-            uploadedScoreCount = uploadResult.uploadedCount,
-            message = "${uploadResult.message} ${verifyResult.summaryText()}",
-            updatedCount = uploadResult.updatedCount,
-            createdCount = uploadResult.createdCount,
-            syncDiff = verifyResult,
-        )
+        return completeDivingFishUpload(uploadResult, verifyResult, uploadResult.message)
     }
 
     private fun postDivingFishJsonChunk(token: String, records: List<JSONObject>): MaimaiUploadHttpResponse =
@@ -311,7 +307,7 @@ class MaimaiScoreUploader(
                 continue
             }
 
-            if (response.statusCode.shouldSplitDivingFishChunk() && chunk.size > 1) {
+            if ((response.statusCode.shouldSplitDivingFishChunk() || response.isUnsupportedChartResponse()) && chunk.size > 1) {
                 val splitIndex = (chunk.size / 2).coerceAtLeast(1)
                 val left = chunk.subList(0, splitIndex).toList()
                 val right = chunk.subList(splitIndex, chunk.size).toList()
@@ -331,7 +327,7 @@ class MaimaiScoreUploader(
                 allowSkippingSingleRecords &&
                 chunk.size == 1 &&
                 response.shouldSkipDivingFishRecord(token) &&
-                skippedRecords.size < MAX_DIVING_FISH_SKIPPED_RECORDS
+                (response.isUnsupportedChartResponse() || skippedRecords.size < MAX_DIVING_FISH_SKIPPED_RECORDS)
             ) {
                 val skipped = DivingFishSkippedRecord(
                     record = chunk.single(),
@@ -363,14 +359,19 @@ class MaimaiScoreUploader(
 
         if (uploadedCount == 0 && skippedRecords.isNotEmpty()) {
             val lastSkipped = skippedRecords.last()
+            val onlyUnsupportedCharts = skippedRecords.size == skippedRecords.unsupportedScores().size
             return DivingFishJsonUploadResult(
-                success = false,
+                success = onlyUnsupportedCharts,
                 statusCode = lastSkipped.statusCode,
                 uploadedCount = 0,
                 updatedCount = updatedCount,
                 createdCount = createdCount,
                 skippedRecords = skippedRecords,
-                message = "Diving Fish rejected all records. " + skippedRecords.summaryText(),
+                message = if (onlyUnsupportedCharts) {
+                    "水鱼暂不支持本次上传的所有谱面，已保留本地成绩。"
+                } else {
+                    "Diving Fish rejected all records. " + skippedRecords.summaryText()
+                },
             )
         }
 
@@ -480,17 +481,81 @@ class MaimaiScoreUploader(
                 )
             }
 
+        return completeDivingFishUpload(
+            uploadResult,
+            verifyResult,
+            "Diving Fish mirrored ${uploadResult.uploadedCount} local records after clearing cloud records " +
+                "(updates=${uploadResult.updatedCount}, creates=${uploadResult.createdCount}).",
+        )
+    }
+
+    private fun completeDivingFishUpload(
+        upload: DivingFishJsonUploadResult,
+        diff: DivingFishSyncDiff,
+        message: String,
+    ): MaimaiUploadResult {
+        val explicitUnsupported = upload.skippedRecords.filter {
+            it.statusCode in setOf(400, 404, 422) && it.reason.isUnsupportedChartMessage()
+        }.mapNotNull { it.record.recordIdentifierOrNull() }
+        // Some Diving Fish deployments silently ignore unrecognised charts with HTTP 200.
+        // Confirm those against its own public catalog, not LXNS's catalog, and never
+        // treat an unexplained cloud/local discrepancy as a compatibility success.
+        val rejectedKeys = upload.skippedRecords.mapNotNull { it.record.recordIdentifierOrNull() }.toSet()
+        val silentUnsupported = findUnsupportedDivingFishCharts(diff.localOnly.filterNot { it in rejectedKeys })
+        val unsupportedKeys = (explicitUnsupported + silentUnsupported).toSet()
+        val skipped = unsupportedKeys.map {
+            SkippedUploadScore(it.title, it.type, it.levelIndex, "水鱼曲库暂未收录此谱面")
+        }
+        val remainingDiff = diff.copy(localOnly = diff.localOnly.filterNot { it in unsupportedKeys })
+        val compatibleCompletion = skipped.isNotEmpty() && remainingDiff.isEmpty &&
+            upload.skippedRecords.size == explicitUnsupported.size
+        val uploadedCount = (upload.uploadedCount - silentUnsupported.size).coerceAtLeast(0)
         return MaimaiUploadResult(
             platform = MaimaiUploadPlatform.DIVING_FISH,
-            success = verifyResult.isEmpty,
-            statusCode = uploadResult.statusCode,
-            uploadedScoreCount = uploadResult.uploadedCount,
-            message = "Diving Fish mirrored ${uploadResult.uploadedCount} local records after clearing cloud records " +
-                "(updates=${uploadResult.updatedCount}, creates=${uploadResult.createdCount}). ${verifyResult.summaryText()}",
-            updatedCount = uploadResult.updatedCount,
-            createdCount = uploadResult.createdCount,
-            syncDiff = verifyResult,
+            success = diff.isEmpty && upload.skippedRecords.isEmpty(),
+            statusCode = upload.statusCode,
+            uploadedScoreCount = uploadedCount,
+            message = if (skipped.isEmpty()) {
+                "$message ${diff.summaryText()}"
+            } else {
+                "水鱼已上传 $uploadedCount 条成绩。" +
+                    (if (remainingDiff.isEmpty) "" else " ${remainingDiff.summaryText()}") +
+                    skipped.compatibilitySummary()
+            },
+            updatedCount = upload.updatedCount,
+            createdCount = upload.createdCount,
+            syncDiff = diff,
+            skippedScores = skipped,
+            completedWithSkippedScores = compatibleCompletion,
         )
+    }
+
+    private fun findUnsupportedDivingFishCharts(candidates: List<DivingFishRecordIdentifier>): List<DivingFishRecordIdentifier> {
+        if (candidates.isEmpty()) return emptyList()
+        return runCatching {
+            val response = transport.get(MaimaiUploadHttpRequest(
+                url = DIVING_FISH_MUSIC_DATA_URL,
+                headers = acceptJsonHeaders,
+                body = "",
+                readTimeoutMs = UPDATE_READ_TIMEOUT_MS,
+                maxAttempts = 1,
+            ))
+            if (response.statusCode !in 200..299) return@runCatching emptyList()
+            val songs = JSONArray(response.body)
+            if (songs.length() == 0) return@runCatching emptyList()
+            val chartCounts = mutableMapOf<Pair<String, String>, Int>()
+            for (index in 0 until songs.length()) {
+                val song = songs.getJSONObject(index)
+                val title = song.getString("title").trim()
+                val type = song.getString("type").uppercase()
+                require(title.isNotEmpty() && type in setOf("SD", "DX"))
+                chartCounts[title to type] = song.getJSONArray("ds").length()
+            }
+            candidates.filter { key ->
+                val count = chartCounts[key.title to key.type]
+                count == null || key.levelIndex >= count
+            }
+        }.getOrDefault(emptyList())
     }
 
     private fun List<ScoreRecord>.toDivingFishJsonObjects(): List<JSONObject> {
@@ -508,6 +573,7 @@ class MaimaiScoreUploader(
 
     private fun MaimaiUploadHttpResponse.shouldSkipDivingFishRecord(token: String): Boolean =
         when {
+            isUnsupportedChartResponse() -> true
             statusCode.shouldSkipDivingFishRecord() -> true
             statusCode == 0 && body.contains("timeout", ignoreCase = true) -> {
                 postDivingFishProbe(token).statusCode in 200..299
@@ -539,6 +605,14 @@ class MaimaiScoreUploader(
 
     private fun List<DivingFishSkippedRecord>.summaryText(): String =
         "skipped ${size} record(s): ${takeSkippedLabels()}."
+
+    private fun List<DivingFishSkippedRecord>.unsupportedScores(): List<SkippedUploadScore> =
+        filter { it.statusCode in setOf(400, 404, 422) && it.reason.isUnsupportedChartMessage() }
+            .mapNotNull { skipped ->
+                skipped.record.recordIdentifierOrNull()?.let {
+                    SkippedUploadScore(it.title, it.type, it.levelIndex, skipped.reason)
+                }
+            }
 
     private fun List<DivingFishSkippedRecord>.takeSkippedLabels(): String {
         val labels = take(MAX_SKIPPED_RECORD_LABELS_IN_MESSAGE).joinToString("; ") { skipped ->
@@ -807,28 +881,104 @@ class MaimaiScoreUploader(
         onProgress: (MaimaiUploadProgress) -> Unit = {},
     ): MaimaiUploadResult {
         val token = requireToken(userToken, "LXNS user token")
-        val body = exporter.toLxnsUserScoresJson(scores)
-        onProgress(MaimaiUploadProgress(0, 1, "正在上传 ${scores.size} 条本地成绩到 LXNS"))
-        val response = transport.post(
-            MaimaiUploadHttpRequest(
-                url = LXNS_UPDATE_RECORDS_URL,
-                headers = jsonHeaders + ("X-User-Token" to token),
-                body = body,
-                readTimeoutMs = UPDATE_READ_TIMEOUT_MS,
-                maxAttempts = UPDATE_MAX_ATTEMPTS,
-            ),
-        )
-        onProgress(MaimaiUploadProgress(1, 1, "LXNS 上传完成，HTTP ${response.statusCode}"))
-        val apiSuccess = lxnsSuccess(response.body) ?: (response.statusCode in 200..299)
+        // Validate required export fields before making any network changes.
+        exporter.toLxnsUserScoresJson(scores)
+        val queue = ArrayDeque<List<ScoreRecord>>()
+        scores.chunked(LXNS_UPDATE_BATCH_SIZE).forEach(queue::addLast)
+        val skipped = mutableListOf<SkippedUploadScore>()
+        var uploaded = 0
+        var lastStatus = 200
+        val total = scores.size.coerceAtLeast(1)
+
+        while (queue.isNotEmpty()) {
+            val chunk = queue.removeFirst()
+            onProgress(MaimaiUploadProgress(uploaded + skipped.size, total, "上传落雪：已上传 $uploaded/${scores.size} 条，暂不支持 ${skipped.size} 条"))
+            val response = try {
+                transport.post(
+                    MaimaiUploadHttpRequest(
+                        url = LXNS_UPDATE_RECORDS_URL,
+                        headers = jsonHeaders + ("X-User-Token" to token),
+                        body = exporter.toLxnsUserScoresJson(chunk),
+                        readTimeoutMs = UPDATE_READ_TIMEOUT_MS,
+                        maxAttempts = UPDATE_MAX_ATTEMPTS,
+                    ),
+                )
+            } catch (error: java.io.IOException) {
+                MaimaiUploadHttpResponse(0, safeThrowableMessage(error))
+            }
+            lastStatus = response.statusCode
+            if (response.statusCode in 200..299 && lxnsSuccess(response.body) != false) {
+                uploaded += chunk.size
+                continue
+            }
+
+            val reason = safeMessage(lxnsMessage(response.body).ifBlank { response.body })
+                .ifBlank { "HTTP ${response.statusCode}" }
+            if (response.isUnsupportedChartResponse()) {
+                val identity = response.body.lxnsRejectedChart()
+                val rejected = when {
+                    identity != null -> chunk.filter {
+                        it.songId == identity.id && it.songType.exportName == identity.type && it.levelIndex == identity.levelIndex
+                    }
+                    chunk.size == 1 -> chunk
+                    else -> emptyList()
+                }
+                if (rejected.isNotEmpty()) {
+                    rejected.forEach { score ->
+                        skipped += SkippedUploadScore(score.title, score.songType.exportName, score.levelIndex, reason)
+                    }
+                    val remaining = chunk - rejected.toSet()
+                    if (remaining.isNotEmpty()) queue.addFirst(remaining)
+                    continue
+                }
+                // With no trustworthy identity, isolate the rejection without altering scores.
+                if (identity == null && chunk.size > 1) {
+                    val middle = chunk.size / 2
+                    queue.addFirst(chunk.drop(middle))
+                    queue.addFirst(chunk.take(middle))
+                    continue
+                }
+            }
+            if (response.statusCode == 413 && chunk.size > 1) {
+                val middle = chunk.size / 2
+                queue.addFirst(chunk.drop(middle))
+                queue.addFirst(chunk.take(middle))
+                continue
+            }
+            onProgress(MaimaiUploadProgress(uploaded + skipped.size, total, "落雪上传中断：$reason"))
+            return MaimaiUploadResult(
+                platform = MaimaiUploadPlatform.LXNS,
+                success = false,
+                statusCode = lastStatus,
+                uploadedScoreCount = uploaded,
+                message = reason + skipped.compatibilitySummary(),
+                skippedScores = skipped.toList(),
+            )
+        }
+        val message = "落雪已上传 $uploaded 条成绩。" + skipped.compatibilitySummary()
+        onProgress(MaimaiUploadProgress(total, total, message))
         return MaimaiUploadResult(
             platform = MaimaiUploadPlatform.LXNS,
-            success = response.statusCode in 200..299 && apiSuccess,
-            statusCode = response.statusCode,
-            uploadedScoreCount = scores.size,
-            message = lxnsMessage(response.body).ifBlank { safeMessage(response.body) }
-                .ifBlank { "HTTP ${response.statusCode}" },
+            success = skipped.isEmpty(),
+            statusCode = lastStatus,
+            uploadedScoreCount = uploaded,
+            message = message,
+            skippedScores = skipped.toList(),
+            completedWithSkippedScores = skipped.isNotEmpty(),
         )
     }
+
+    private fun MaimaiUploadHttpResponse.isUnsupportedChartResponse(): Boolean {
+        val apiCode = runCatching { JSONObject(body).optInt("code", statusCode) }.getOrDefault(statusCode)
+        val isValidationFailure = statusCode in setOf(400, 404, 422) ||
+            (statusCode in 200..299 && lxnsSuccess(body) == false && apiCode in setOf(400, 404, 422))
+        val errorMessage = lxnsMessage(body).ifBlank { body }
+        return isValidationFailure && errorMessage.isUnsupportedChartMessage()
+    }
+
+    private fun List<SkippedUploadScore>.compatibilitySummary(): String =
+        if (isEmpty()) "" else "\n平台暂不支持 ${size} 条成绩，已保留本地数据，下次上传会重新尝试：\n" +
+            joinToString("\n") { "${safeMessage(it.label)}：${it.reason}" }
 
     private fun requireToken(value: String, label: String): String =
         value.trim().ifBlank {
@@ -1141,6 +1291,8 @@ class MaimaiScoreUploader(
             "https://www.diving-fish.com/api/maimaidxprober/player/update_records"
         private const val DIVING_FISH_RECORDS_URL =
             "https://www.diving-fish.com/api/maimaidxprober/player/records"
+        private const val DIVING_FISH_MUSIC_DATA_URL =
+            "https://www.diving-fish.com/api/maimaidxprober/music_data"
         private const val DIVING_FISH_DELETE_RECORDS_URL =
             "https://www.diving-fish.com/api/maimaidxprober/player/delete_records"
         private const val DIVING_FISH_UPDATE_RECORDS_HTML_URL =
@@ -1159,6 +1311,7 @@ class MaimaiScoreUploader(
         private const val PARSER_MAX_ATTEMPTS = 2
         private const val UPDATE_MAX_ATTEMPTS = 2
         private const val DIVING_FISH_UPDATE_BATCH_SIZE = 200
+        private const val LXNS_UPDATE_BATCH_SIZE = 200
         private const val MAX_DIVING_FISH_SKIPPED_RECORDS = 100
         private const val MAX_SKIPPED_RECORD_LABELS_IN_MESSAGE = 5
 
