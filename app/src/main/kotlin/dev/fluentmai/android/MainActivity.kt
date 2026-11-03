@@ -114,7 +114,7 @@ import java.text.Normalizer
 import kotlinx.coroutines.withContext
 
 private const val TAG = "FluentMaiImport"
-internal const val APP_VERSION = "0.3.2-beta"
+internal val APP_VERSION = BuildConfig.VERSION_NAME
 
 class MainActivity : ComponentActivity() {
     private val quickAuth by lazy { QuickAuthRuntime.get(this) }
