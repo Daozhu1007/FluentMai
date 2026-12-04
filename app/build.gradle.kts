@@ -68,8 +68,8 @@ android {
         applicationId = "dev.fluentmai.android"
         minSdk = 26
         targetSdk = 34
-        versionCode = 17
-        versionName = "0.3.3-beta"
+        versionCode = 18
+        versionName = "0.3.4-beta"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 

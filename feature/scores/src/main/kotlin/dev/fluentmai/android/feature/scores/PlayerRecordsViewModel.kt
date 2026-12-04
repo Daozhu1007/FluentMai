@@ -1,11 +1,8 @@
 package dev.fluentmai.android.feature.scores
 
-import android.os.SystemClock
-import android.util.Log
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import dev.fluentmai.android.core.model.ChartIdentity
 import dev.fluentmai.android.core.model.ChartRecord
 import dev.fluentmai.android.core.model.Difficulty
 import dev.fluentmai.android.core.model.MaimaiCurrentVersion
@@ -13,17 +10,18 @@ import dev.fluentmai.android.core.model.MaimaiMajorVersion
 import dev.fluentmai.android.core.model.PlateKind
 import dev.fluentmai.android.core.model.PlateProgress
 import dev.fluentmai.android.core.model.PlayerRecordCatalog
+import dev.fluentmai.android.core.model.RatingRecommendationBucket
 import dev.fluentmai.android.core.model.RatingRecommendationFilters
+import dev.fluentmai.android.core.model.RatingRecommendationPriority
 import dev.fluentmai.android.core.model.RatingRecommendationResult
+import dev.fluentmai.android.core.model.RatingTargetBand
 import dev.fluentmai.android.core.model.ScoreRecord
-import dev.fluentmai.android.core.model.VersionAgeFilter
 import dev.fluentmai.android.core.model.buildPlayerRecordCatalog
 import dev.fluentmai.android.core.model.buildRatingRecommendations
 import dev.fluentmai.android.core.model.calculatePlateProgress
 import dev.fluentmai.android.core.model.maimaiPlateVersionFor
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -42,12 +40,7 @@ internal data class PlayerRecordsUiState(
     val plateSort: PlateListSort = PlateListSort.LEVEL_DESC,
     val plateProgress: PlateProgress? = null,
     val recommendationFilters: RatingRecommendationFilters = RatingRecommendationFilters(),
-    val recommendationTargetTotalText: String = "",
-    val recommendationTargetAchievementText: String = "",
-    val recommendationConstantMinText: String = "",
-    val recommendationConstantMaxText: String = "",
     val recommendationResult: RatingRecommendationResult? = null,
-    val recommendationInputError: String? = null,
     val isRecommendationWorking: Boolean = false,
     val isWorking: Boolean = false,
 )
@@ -67,7 +60,6 @@ internal class PlayerRecordsViewModel(
     private var generation = 0L
     private var indexJob: Job? = null
     private var recommendationJob: Job? = null
-    private var recommendationGeneration = 0L
 
     fun submitCatalog(
         charts: List<ChartRecord>,
@@ -89,8 +81,8 @@ internal class PlayerRecordsViewModel(
         val requestGeneration = ++generation
         indexJob?.cancel()
         recommendationJob?.cancel()
+        _uiState.update { it.copy(isWorking = true) }
         indexJob = viewModelScope.launch {
-            _uiState.update { it.copy(isWorking = true) }
             val result = withContext(Dispatchers.Default) {
                 val builtCatalog = buildPlayerRecordCatalog(charts, scores)
                 val versions = (
@@ -161,68 +153,16 @@ internal class PlayerRecordsViewModel(
         _uiState.update { it.copy(plateSort = value) }
     }
 
-    fun updateRecommendationTargetTotal(value: String) {
-        persist(KEY_RECOMMENDATION_TARGET_TOTAL, value)
-        _uiState.update { it.copy(recommendationTargetTotalText = value) }
-        runRecommendations(180L)
+    fun updateRecommendationBucket(value: RatingRecommendationBucket) = updateRecommendationFilters {
+        it.copy(bucket = value)
     }
 
-    fun updateRecommendationTargetAchievement(value: String) {
-        persist(KEY_RECOMMENDATION_TARGET_ACHIEVEMENT, value)
-        _uiState.update { it.copy(recommendationTargetAchievementText = value) }
-        runRecommendations(180L)
+    fun updateRecommendationPriority(value: RatingRecommendationPriority) = updateRecommendationFilters {
+        it.copy(priority = value)
     }
 
-    fun updateRecommendationConstantMin(value: String) {
-        persist(KEY_RECOMMENDATION_CONSTANT_MIN, value)
-        _uiState.update { it.copy(recommendationConstantMinText = value) }
-        runRecommendations(180L)
-    }
-
-    fun updateRecommendationConstantMax(value: String) {
-        persist(KEY_RECOMMENDATION_CONSTANT_MAX, value)
-        _uiState.update { it.copy(recommendationConstantMaxText = value) }
-        runRecommendations(180L)
-    }
-
-    fun updateRecommendationVersionAge(value: VersionAgeFilter) = updateRecommendationFilters {
-        it.copy(versionAge = value)
-    }
-
-    fun updateRecommendationExcludeSssPlus(value: Boolean) = updateRecommendationFilters {
-        it.copy(excludeSssPlus = value)
-    }
-
-    fun updateRecommendationOnlyB50Gain(value: Boolean) = updateRecommendationFilters {
-        it.copy(onlyB50Gain = value)
-    }
-
-    fun excludeRecommendation(identity: ChartIdentity) = updateRecommendationFilters { filters ->
-        filters.copy(excludedIdentities = filters.excludedIdentities + identity)
-    }
-
-    fun clearRecommendationExclusions() = updateRecommendationFilters {
-        it.copy(excludedIdentities = emptySet())
-    }
-
-    fun resetRecommendationFilters() {
-        val reset = RatingRecommendationFilters()
-        persist(KEY_RECOMMENDATION_TARGET_TOTAL, "")
-        persist(KEY_RECOMMENDATION_TARGET_ACHIEVEMENT, "")
-        persist(KEY_RECOMMENDATION_CONSTANT_MIN, "")
-        persist(KEY_RECOMMENDATION_CONSTANT_MAX, "")
-        persistRecommendationFilters(reset)
-        _uiState.update {
-            it.copy(
-                recommendationFilters = reset,
-                recommendationTargetTotalText = "",
-                recommendationTargetAchievementText = "",
-                recommendationConstantMinText = "",
-                recommendationConstantMaxText = "",
-                recommendationInputError = null,
-            )
-        }
-        runRecommendations()
+    fun updateRecommendationTarget(band: RatingTargetBand, enabled: Boolean) = updateRecommendationFilters {
+        it.copy(targetBands = if (enabled) it.targetBands + band else it.targetBands - band)
     }
 
     fun resetSettings() {
@@ -235,7 +175,7 @@ internal class PlayerRecordsViewModel(
         updatePlateDifficulty(null)
         updatePlateIncompleteOnly(true)
         updatePlateSort(PlateListSort.LEVEL_DESC)
-        resetRecommendationFilters()
+        updateRecommendationFilters { RatingRecommendationFilters() }
     }
 
     private fun updatePlateProgress() {
@@ -257,66 +197,35 @@ internal class PlayerRecordsViewModel(
     ) {
         val next = transform(_uiState.value.recommendationFilters)
         if (next == _uiState.value.recommendationFilters) return
-        persistRecommendationFilters(next)
+        persist(KEY_RECOMMENDATION_BUCKET, next.bucket.name)
+        persist(KEY_RECOMMENDATION_PRIORITY, next.priority.name)
+        persist(KEY_RECOMMENDATION_TARGETS, ArrayList(next.targetBands.map { it.name }))
         _uiState.update { it.copy(recommendationFilters = next) }
         runRecommendations()
     }
 
-    private fun runRecommendations(debounceMillis: Long = 0) {
+    private fun runRecommendations() {
         val playerCatalog = catalog ?: return
+        if (_uiState.value.isWorking) return
         val operatingVersion = currentVersion
-        val requestGeneration = ++recommendationGeneration
+        val filters = _uiState.value.recommendationFilters
         recommendationJob?.cancel()
+        _uiState.update { it.copy(isRecommendationWorking = true) }
         recommendationJob = viewModelScope.launch {
-            _uiState.update { it.copy(isRecommendationWorking = true, recommendationInputError = null) }
-            if (debounceMillis > 0) delay(debounceMillis)
-            val parsed = parseRecommendationFilters(_uiState.value)
-            if (parsed.error != null) {
-                if (requestGeneration == recommendationGeneration) {
-                    _uiState.update {
-                        it.copy(
-                            recommendationResult = null,
-                            recommendationInputError = parsed.error,
-                            isRecommendationWorking = false,
-                        )
-                    }
-                }
-                return@launch
-            }
-            val startedAt = SystemClock.elapsedRealtime()
             val result = withContext(Dispatchers.Default) {
                 buildRatingRecommendations(
                     records = playerCatalog.records,
                     currentVersion = operatingVersion,
-                    filters = requireNotNull(parsed.filters),
+                    filters = filters,
                 )
             }
-            if (requestGeneration != recommendationGeneration || catalog !== playerCatalog) return@launch
-            Log.i(
-                TAG,
-                "Rating recommendations ready in ${SystemClock.elapsedRealtime() - startedAt}ms: " +
-                    "eligible=${result.eligiblePlayedCharts} results=${result.recommendations.size} " +
-                    "availability=${result.availability}",
-            )
             _uiState.update {
                 it.copy(
-                    recommendationFilters = requireNotNull(parsed.filters),
                     recommendationResult = result,
-                    recommendationInputError = null,
                     isRecommendationWorking = false,
                 )
             }
         }
-    }
-
-    private fun persistRecommendationFilters(filters: RatingRecommendationFilters) {
-        persist(KEY_RECOMMENDATION_VERSION_AGE, filters.versionAge.name)
-        persist(KEY_RECOMMENDATION_EXCLUDE_SSS_PLUS, filters.excludeSssPlus)
-        persist(KEY_RECOMMENDATION_ONLY_B50, filters.onlyB50Gain)
-        persist(
-            KEY_RECOMMENDATION_EXCLUDED,
-            ArrayList(filters.excludedIdentities.map(ChartIdentity::stableKey).sorted()),
-        )
     }
 
     private fun <T> persist(key: String, value: T?) {
@@ -324,20 +233,14 @@ internal class PlayerRecordsViewModel(
     }
 
     private companion object {
-        private const val TAG = "PlayerRecords"
         private const val KEY_PLATE_KIND = "plates.kind"
         private const val KEY_PLATE_VERSION = "plates.version"
         private const val KEY_PLATE_DIFFICULTY = "plates.difficulty"
         private const val KEY_PLATE_INCOMPLETE = "plates.incomplete"
         private const val KEY_PLATE_SORT = "plates.sort"
-        private const val KEY_RECOMMENDATION_TARGET_TOTAL = "recommendations.target.total"
-        private const val KEY_RECOMMENDATION_TARGET_ACHIEVEMENT = "recommendations.target.achievement"
-        private const val KEY_RECOMMENDATION_CONSTANT_MIN = "recommendations.constant.min"
-        private const val KEY_RECOMMENDATION_CONSTANT_MAX = "recommendations.constant.max"
-        private const val KEY_RECOMMENDATION_VERSION_AGE = "recommendations.version.age"
-        private const val KEY_RECOMMENDATION_EXCLUDE_SSS_PLUS = "recommendations.exclude.sssplus"
-        private const val KEY_RECOMMENDATION_ONLY_B50 = "recommendations.only.b50"
-        private const val KEY_RECOMMENDATION_EXCLUDED = "recommendations.excluded"
+        private const val KEY_RECOMMENDATION_BUCKET = "recommendations.bucket"
+        private const val KEY_RECOMMENDATION_PRIORITY = "recommendations.priority"
+        private const val KEY_RECOMMENDATION_TARGETS = "recommendations.targets"
 
         private fun restoreState(handle: SavedStateHandle): PlayerRecordsUiState =
             PlayerRecordsUiState(
@@ -347,20 +250,19 @@ internal class PlayerRecordsViewModel(
                 plateIncompleteOnly = handle[KEY_PLATE_INCOMPLETE] ?: true,
                 plateSort = enumOrDefault<PlateListSort>(handle[KEY_PLATE_SORT], PlateListSort.LEVEL_DESC),
                 recommendationFilters = RatingRecommendationFilters(
-                    versionAge = enumOrDefault<VersionAgeFilter>(
-                        handle[KEY_RECOMMENDATION_VERSION_AGE],
-                        VersionAgeFilter.ALL,
+                    bucket = enumOrDefault(
+                        handle[KEY_RECOMMENDATION_BUCKET],
+                        RatingRecommendationBucket.OLD,
                     ),
-                    excludeSssPlus = handle[KEY_RECOMMENDATION_EXCLUDE_SSS_PLUS] ?: true,
-                    excludedIdentities = (handle.get<ArrayList<String>>(KEY_RECOMMENDATION_EXCLUDED) ?: arrayListOf())
-                        .mapNotNull(ChartIdentity::parseStableKey)
-                        .toSet(),
-                    onlyB50Gain = handle[KEY_RECOMMENDATION_ONLY_B50] ?: true,
+                    priority = enumOrDefault(
+                        handle[KEY_RECOMMENDATION_PRIORITY],
+                        RatingRecommendationPriority.EFFICIENCY,
+                    ),
+                    targetBands = handle.get<ArrayList<String>>(KEY_RECOMMENDATION_TARGETS)
+                        ?.mapNotNull { enumOrNull<RatingTargetBand>(it) }
+                        ?.toSet()
+                        ?: RatingTargetBand.entries.toSet(),
                 ),
-                recommendationTargetTotalText = handle[KEY_RECOMMENDATION_TARGET_TOTAL] ?: "",
-                recommendationTargetAchievementText = handle[KEY_RECOMMENDATION_TARGET_ACHIEVEMENT] ?: "",
-                recommendationConstantMinText = handle[KEY_RECOMMENDATION_CONSTANT_MIN] ?: "",
-                recommendationConstantMaxText = handle[KEY_RECOMMENDATION_CONSTANT_MAX] ?: "",
             )
 
         private inline fun <reified T : Enum<T>> enumOrNull(name: String?): T? =
@@ -369,39 +271,4 @@ internal class PlayerRecordsViewModel(
         private inline fun <reified T : Enum<T>> enumOrDefault(name: String?, default: T): T =
             enumOrNull<T>(name) ?: default
     }
-}
-
-private data class ParsedRecommendationFilters(
-    val filters: RatingRecommendationFilters? = null,
-    val error: String? = null,
-)
-
-private fun parseRecommendationFilters(state: PlayerRecordsUiState): ParsedRecommendationFilters {
-    val targetTotal = state.recommendationTargetTotalText.trim().let { value ->
-        if (value.isEmpty()) null else value.toIntOrNull()?.takeIf { it in 0..30_000 }
-            ?: return ParsedRecommendationFilters(error = "目标总 Rating 必须是 0 到 30000 的整数")
-    }
-    val targetAchievement = state.recommendationTargetAchievementText.trim().let { value ->
-        if (value.isEmpty()) null else value.toDoubleOrNull()?.takeIf { it.isFinite() && it in 0.0..101.0 }
-            ?: return ParsedRecommendationFilters(error = "目标达成率必须在 0.0% 到 101.0% 之间")
-    }
-    val constantMin = state.recommendationConstantMinText.trim().let { value ->
-        if (value.isEmpty()) null else value.toDoubleOrNull()?.takeIf { it.isFinite() && it in 0.1..20.0 }
-            ?: return ParsedRecommendationFilters(error = "最低定数必须在 0.1 到 20.0 之间")
-    }
-    val constantMax = state.recommendationConstantMaxText.trim().let { value ->
-        if (value.isEmpty()) null else value.toDoubleOrNull()?.takeIf { it.isFinite() && it in 0.1..20.0 }
-            ?: return ParsedRecommendationFilters(error = "最高定数必须在 0.1 到 20.0 之间")
-    }
-    if (constantMin != null && constantMax != null && constantMin > constantMax) {
-        return ParsedRecommendationFilters(error = "最低定数不能高于最高定数")
-    }
-    return ParsedRecommendationFilters(
-        filters = state.recommendationFilters.copy(
-            targetTotalRating = targetTotal,
-            targetAchievement = targetAchievement,
-            constantMin = constantMin,
-            constantMax = constantMax,
-        ),
-    )
 }
