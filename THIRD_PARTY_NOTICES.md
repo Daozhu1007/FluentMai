@@ -54,3 +54,9 @@ NET site. Player collections and jackets remain separately loaded public artwork
 The independent Windows implementation uses PyQt6, Qt 6, PyQt6-Fluent-Widgets, requests, Beautiful Soup, PyInstaller, Python, and transitive runtime packages. See [windows/THIRD_PARTY_NOTICES.md](windows/THIRD_PARTY_NOTICES.md).
 
 The repository does not bundle Windows jacket artwork. A public Windows release remains blocked until a project-level license is declared and the complete packaged dependency/license inventory is reviewed.
+
+## Regional catalog metadata for Android 0.4
+
+- [DXRating](https://dxrating.net/developers) supplies public song and chart identifiers, regional coverage, versions, chart data and aliases. The APK includes a compact catalog snapshot and a legacy ID mapping. The app checks the [dxdata endpoint](https://miruku.dxrating.net/api/v1/dxdata) for updates.
+- [OTOGE DB](https://github.com/zvuc/otoge-db) supplies supplemental readings and BPM data for search. The APK includes a reduced metadata table.
+- Covers in the app are loaded at runtime. The screenshots in the documentation show the interface with test scores. Artwork, titles and trademarks belong to their respective rightsholders.

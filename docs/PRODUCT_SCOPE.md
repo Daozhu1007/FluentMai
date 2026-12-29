@@ -1,12 +1,8 @@
 # Product Scope
 
-FluentMai Android is currently focused on one workflow:
+FluentMai Android manages separate local profiles for mainland China, International and Japan. Players can browse the offline catalog, compare charts, set session goals and review their best scores. See the [regional guide](ANDROID_040.md) for browser file import, coverage limits and privacy.
 
-1. Import maimai DX score data from the Wahlap WeChat account flow.
-2. Persist valid scores locally.
-3. Keep invalid or suspicious records out of the main score table.
-4. Export local scores into upload-ready payloads.
-5. Upload local scores to Diving Fish and LXNS.
+The mainland China workflow also supports Wahlap authorization, optional community uploads and fitted recommendations.
 
 ## In Scope
 
@@ -15,7 +11,7 @@ FluentMai Android is currently focused on one workflow:
 - Fixture-based import tests.
 - Score browsing.
 - Quarantine for abnormal records.
-- Deduplication across title, chart type, and difficulty.
+- Per-profile score identity, regional B50 and optional manual review of ambiguous legacy scores.
 - Song type and song ID handling for upload compatibility.
 - Diving Fish and LXNS upload clients.
 - Android Keystore-backed encrypted storage for Diving Fish and LXNS upload tokens.
@@ -28,7 +24,7 @@ FluentMai Android is currently focused on one workflow:
 - AI recommendations.
 - Community features.
 - Multi-game support.
-- Best 50 image generation.
+- Overseas plate tracking and fitted recommendations.
 
 ## Reference
 

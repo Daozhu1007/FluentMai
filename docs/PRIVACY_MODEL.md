@@ -24,3 +24,11 @@ identifiers, or private paths. The latest typed report and minimal interruption
 marker are stored as bounded atomic snapshots in app-private no-backup storage;
 an export snapshot is pinned only for the system document-save flow. There is no
 telemetry or automatic upload. See [IMPORT-OBS-1](research/auth-net/device-history/IMPORT-OBS-1.md).
+
+## Android regional profiles
+
+Each profile uses its own Room file, favorite list, visit baseline, display profile and optional upload tokens. The legacy mainland China profile keeps its existing file and preference names. Theme and app behavior settings are shared. A chart comparison reads matching scores across local profiles on this device. Anyone who can open FluentMai can switch profiles. Deleting an inactive profile removes its local records and profile preferences after confirmation.
+
+For International and Japan, the system browser owns login and card selection. FluentMai reads only the files that the player shares or selects. It parses HTML, MHTML or JSON locally without executing scripts or loading embedded resources. It stores normalized score fields, import counts and the player display name when available. The app database excludes original pages, SEGA credentials and authentication sessions. Files may remain in Downloads or the sharing provider. They can contain personal information and should be protected or deleted after import.
+
+Regional catalog checks request public DXRating data. Covers load from the regional image service or LXNS when a chart is shown. These requests expose ordinary network metadata and may identify which cover was requested. Score uploads to community services are limited to the mainland China workflow.
