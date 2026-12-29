@@ -2,6 +2,7 @@ package dev.fluentmai.android
 
 import android.content.Context
 import dev.fluentmai.android.core.importer.MaimaiSongCatalog
+import dev.fluentmai.android.core.model.knownMaimaiVersions
 import dev.fluentmai.android.core.privacy.PrivacyRedactor
 import java.io.File
 import java.io.IOException
@@ -18,17 +19,16 @@ class SongCatalogStore(
     private val cacheFile = File(appContext.filesDir, CACHE_FILE_NAME)
 
     fun loadLocalCatalog(): SongCatalogSnapshot? {
-        if (cacheFile.isFile) {
-            runCatching {
-                val json = cacheFile.readText(Charsets.UTF_8)
-                return parseSnapshot(json, SongCatalogSource.FileCache)
-            }
+        val cached = cacheFile.takeIf { it.isFile }?.let { file ->
+            runCatching { parseSnapshot(file.readText(Charsets.UTF_8), SongCatalogSource.FileCache) }.getOrNull()
         }
-        return runCatching {
-            appContext.assets.open(FALLBACK_ASSET_NAME).bufferedReader(Charsets.UTF_8).use { reader ->
-                parseSnapshot(reader.readText(), SongCatalogSource.BundledFallback)
-            }
-        }.getOrNull()
+        return preferredLocalCatalog(cached) {
+            runCatching {
+                appContext.assets.open(FALLBACK_ASSET_NAME).bufferedReader(Charsets.UTF_8).use { reader ->
+                    parseSnapshot(reader.readText(), SongCatalogSource.BundledFallback)
+                }
+            }.getOrNull()
+        }
     }
 
     fun refreshFromNetwork(): SongCatalogSnapshot {
@@ -103,6 +103,17 @@ data class SongCatalogSnapshot(
     val chartCount: Int = catalog.charts().size
     val majorVersionCount: Int = catalog.majorVersions().size
     val latestMajorVersion: Int? = catalog.majorVersions().maxOfOrNull { it.id }
+}
+
+// An upgrade can ship a newer major release than the last successful sync.
+internal fun preferredLocalCatalog(
+    cached: SongCatalogSnapshot?,
+    loadBundled: () -> SongCatalogSnapshot?,
+): SongCatalogSnapshot? {
+    if (cached == null) return loadBundled()
+    val cachedVersion = cached.latestMajorVersion ?: 0
+    if (cachedVersion >= knownMaimaiVersions.last().versionId) return cached
+    return loadBundled()?.takeIf { (it.latestMajorVersion ?: 0) > cachedVersion } ?: cached
 }
 
 internal data class SongCatalogMetrics(

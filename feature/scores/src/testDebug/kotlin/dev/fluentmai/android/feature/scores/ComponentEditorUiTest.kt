@@ -235,7 +235,7 @@ class ComponentEditorUiTest {
         compose.setContent { rootView = LocalView.current; MaterialTheme {
             ScoresScreen(emptyList(), emptyList(), emptyList())
         } }
-        compose.onNodeWithText("成绩").assertIsDisplayed()
+        compose.onNodeWithText("DX RATING").assertIsDisplayed()
         compose.onNodeWithText("本地成绩").assertDoesNotExist()
         compose.onNodeWithText("曲库谱面").assertDoesNotExist()
         screenshot("home-compact-header", dialog = false)
@@ -246,10 +246,10 @@ class ComponentEditorUiTest {
         compose.setContent { rootView = LocalView.current; MaterialTheme {
             ChartQueryScreen(emptyList(), emptyList(), emptyList(), isLoading = false, onRefresh = { refreshes++ })
         } }
-        compose.onNodeWithText("谱面查询").assertIsDisplayed()
+        compose.onNodeWithText("谱面").assertIsDisplayed()
         compose.onNodeWithText("曲库").assertDoesNotExist()
         compose.onNodeWithText("结果").assertDoesNotExist()
-        compose.onNodeWithContentDescription("刷新曲库").performClick()
+        compose.onNodeWithText("重试").performClick()
         assertEquals(1, refreshes)
         screenshot("query-compact-header", dialog = false)
     }

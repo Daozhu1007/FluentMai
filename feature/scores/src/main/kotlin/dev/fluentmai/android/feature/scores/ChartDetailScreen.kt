@@ -17,7 +17,6 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Close
@@ -48,6 +47,17 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.unit.dp
+import androidx.compose.runtime.*
+import androidx.compose.animation.animateContentSize
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.StarBorder
+import androidx.compose.ui.window.Dialog
+import dev.fluentmai.android.core.model.Region
+import dev.fluentmai.android.core.model.visitKey
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import dev.fluentmai.android.core.model.ChartAvailability
@@ -106,9 +116,15 @@ fun ChartDetailScreen(
             .sortedWith(compareBy<ChartRecord> { it.songType.ordinal }.thenBy { it.levelIndex })
             .toList()
     }
-    val playerRecord = remember(charts, scores, identity) {
-        buildPlayerRecordCatalog(charts, scores).records.firstOrNull { it.identity == identity }
+    val songRecords by produceState<Map<ChartIdentity, dev.fluentmai.android.core.model.PlayerChartRecord>>(
+        emptyMap(), charts, scores, chart.songId,
+    ) {
+        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+            buildPlayerRecordCatalog(charts, scores).records.filter { it.chart.songId == chart.songId }.associateBy { it.identity }
+        }
     }
+    val playerRecord = songRecords[identity]
+    val cn = chart.region == Region.CN
     val songAliases = remember(aliases, chart.songId) { aliases.aliasesFor(chart.songId) }
     val sssPlusTolerance = remember(chart) { chart.sssPlusTapGreatTolerance() }
     val gridState = rememberLazyGridState()
@@ -136,13 +152,49 @@ fun ChartDetailScreen(
             DifficultySwitcher(
                 selected = identity,
                 charts = sameSongCharts,
+                achievements = songRecords.mapValues { it.value.score?.achievement },
                 onChartSelected = onChartSelected,
             )
         }
+        if (!editing) item(span = { GridItemSpan(maxLineSpan) }) {
+            val favorites = rememberFavoriteStore()
+            val values by favorites.values.collectAsState()
+            val key = identity.stableKey()
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                val marked = key in values
+                IconButton({ favorites.toggle(key) }) {
+                    androidx.compose.animation.AnimatedContent(marked, label = "收藏") { active ->
+                        Icon(if (active) Icons.Filled.Star else Icons.Filled.StarBorder,
+                            if (active) "取消收藏" else "收藏", tint = MaterialTheme.colorScheme.secondary)
+                    }
+                }
+                Text(if (marked) "已收藏" else "收藏", style = MaterialTheme.typography.labelLarge)
+                Spacer(Modifier.weight(1f))
+                Text(if (chart.visitKey() in LocalSongActions.current.planned) "已加入出勤" else "加入出勤",
+                    style = MaterialTheme.typography.labelLarge)
+                AddGoal(chart)
+            }
+        }
+        if (showSection("玩家最佳")) item {
+            DetailSection(title = "玩家最佳") {
+                val score = playerRecord?.score
+                DetailValue("达成率", score?.let { String.format(Locale.US, "%.4f%%", it.achievement) } ?: "未游玩")
+                DetailValue("Rating 贡献", playerRecord?.rating?.toString() ?: "--")
+                DetailValue("FC", score?.fc?.uppercase(Locale.ROOT) ?: "--")
+                DetailValue("FS", score?.fs?.uppercase(Locale.ROOT) ?: "--")
+                DetailValue("DX Score", score?.dxScore?.toString() ?: "--")
+                val pc = playCounts.firstOrNull { it.title == chart.title && it.songType == chart.songType && it.difficulty == chart.difficulty }
+                if (cn) DetailValue("PC", pc?.displayText() ?: score?.playCount?.toString() ?: score?.playCountUpperBound?.let { "≤$it" } ?: "未知")
+                if ("PC" !in componentSettings.hiddenDetails && pc == null && score?.playCount == null && score?.playCountUpperBound == null && (score?.observedPlayCount ?: 0) > 0) {
+                    Text("已同步 ${score?.observedPlayCount} 次游玩记录，累计 PC 尚未获取", style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+        }
         if (showSection("歌曲")) item {
             DetailSection(title = "歌曲") {
-                DetailValue("Song ID", chart.songId.toString())
-                DetailValue("谱面身份", "${chart.songId} · ${chart.songType.detailName()} · ${chart.difficulty.detailName()}")
+                DetailValue("Song ID", chart.publicSongId ?: chart.songId.toString())
+                DetailValue("谱面身份", chart.publicSheetId ?: "${chart.songId} · ${chart.songType.detailName()} · ${chart.difficulty.detailName()}")
                 DetailValue("曲师", chart.artist.ifBlank { "--" })
                 DetailValue("类别", chart.genre.ifBlank { "--" })
                 DetailValue("BPM", chart.bpm?.toString() ?: "--")
@@ -156,8 +208,8 @@ fun ChartDetailScreen(
                 DetailValue("类型", chart.songType.detailName())
                 DetailValue("难度", "${chart.difficulty.detailName()} ${chart.level}")
                 DetailValue("定数", chart.levelValue?.let { String.format(Locale.US, "%.1f", it) } ?: "--")
-                DetailValue("日服定数", chart.japaneseConstant?.let { String.format(Locale.US, "%.1f", it) } ?: "暂无可可靠匹配的数据")
-                DetailValue("水鱼拟合", chart.fittedConstant?.let { String.format(Locale.US, "%.4f", it) } ?: "暂无数据")
+                if (cn) DetailValue("日服定数", chart.japaneseConstant?.let { String.format(Locale.US, "%.1f", it) } ?: "暂无可可靠匹配的数据")
+                if (cn) DetailValue("水鱼拟合", chart.fittedConstant?.let { String.format(Locale.US, "%.4f", it) } ?: "暂无数据")
                 DetailValue("谱师", chart.noteDesigner.ifBlank { "--" })
                 DetailValue("总 Note", chart.notes?.total?.toString() ?: "--")
                 DetailValue(
@@ -175,23 +227,16 @@ fun ChartDetailScreen(
                 DetailValue("SSS+容错", sssPlusTolerance?.toString() ?: "--")
             }
         }
-        if (showSection("玩家最佳")) item {
-            DetailSection(title = "玩家最佳") {
-                val score = playerRecord?.score
-                DetailValue("达成率", score?.let { String.format(Locale.US, "%.4f%%", it.achievement) } ?: "未游玩")
-                DetailValue("Rating 贡献", playerRecord?.rating?.toString() ?: "--")
-                DetailValue("FC", score?.fc?.uppercase(Locale.ROOT) ?: "--")
-                DetailValue("FS", score?.fs?.uppercase(Locale.ROOT) ?: "--")
-                DetailValue("DX Score", score?.dxScore?.toString() ?: "--")
-                val pc = playCounts.firstOrNull { it.title == chart.title && it.songType == chart.songType && it.difficulty == chart.difficulty }
-                DetailValue("PC", pc?.displayText() ?: score?.playCount?.toString() ?: score?.playCountUpperBound?.let { "≤$it" } ?: "未知")
-                if ("PC" !in componentSettings.hiddenDetails && pc == null && score?.playCount == null && score?.playCountUpperBound == null && (score?.observedPlayCount ?: 0) > 0) {
-                    Text("已同步 ${score?.observedPlayCount} 次游玩记录，累计 PC 尚未获取", style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
+        if (!editing) item(span = { GridItemSpan(maxLineSpan) }) {
+            LocalSongActions.current.compare(chart)
+        }
+        if (!cn && showSection("别名与数据来源")) item {
+            DetailSection("别名与数据来源") {
+                DetailValue("别名", songAliases.joinToString("、").ifBlank { "—" })
+                DetailValue("来源", "DXRating  ·  OTOGE DB")
             }
         }
-        if (showSection("别名与数据来源")) item {
+        if (cn && showSection("别名与数据来源")) item {
             DetailSection(title = "别名与数据来源") {
                 DetailValue("日服数据", "OTOGE DB（社区整理，非官方实时接口）\n${syncStatus?.japaneseStatus ?: chart.japaneseConstantStatus}\n前台每 5 分钟检查；谱面页刷新可立即检查")
                 DetailValue("日服检查时间", (syncStatus?.japaneseCheckedAt ?: chart.japaneseConstantCheckedAt)?.asLocalTime() ?: "尚未成功同步")
@@ -216,16 +261,20 @@ fun ChartDetailScreen(
 
 @Composable
 private fun DetailHeader(chart: ChartRecord, onBack: () -> Unit) {
-    OutlinedCard(modifier = Modifier.fillMaxWidth()) {
+    var zoom by remember { mutableStateOf(false) }
+    if (zoom) Dialog({ zoom = false }) {
+        DetailJacket(chart, Modifier.fillMaxWidth().aspectRatio(1f).clickable { zoom = false })
+    }
+    Column(modifier = Modifier.fillMaxWidth().animateContentSize()) {
         Row(
-            modifier = Modifier.padding(12.dp),
+            modifier = Modifier.padding(vertical = 6.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalAlignment = Alignment.Top,
         ) {
             IconButton(onClick = onBack, modifier = Modifier.size(48.dp)) {
                 Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
             }
-            DetailAttribute("封面") { DetailJacket(chart, Modifier.size(116.dp)) }
+            DetailAttribute("封面") { DetailJacket(chart, Modifier.size(88.dp).clickable { zoom = true }) }
             Column(
                 modifier = Modifier.weight(1f),
                 verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -238,7 +287,7 @@ private fun DetailHeader(chart: ChartRecord, onBack: () -> Unit) {
                     overflow = TextOverflow.Ellipsis,
                 ) }
                 DetailAttribute("标题谱面身份") { Text(
-                    "Song ${chart.songId} · ${chart.songType.detailName()} · ${chart.difficulty.detailName()}",
+                    chart.artist.ifBlank { chart.songType.detailName() + " · " + chart.difficulty.detailName() },
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 ) }
                 DetailAttribute("标题定数") { Surface(
@@ -264,20 +313,33 @@ private fun DetailHeader(chart: ChartRecord, onBack: () -> Unit) {
 
 @Composable
 private fun DifficultySwitcher(
+    achievements: Map<ChartIdentity, Double?>,
     selected: ChartIdentity,
     charts: List<ChartRecord>,
     onChartSelected: (ChartIdentity) -> Unit,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text("切换谱面", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text("各难度成绩", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+        val position = charts.indexOfFirst { ChartIdentity.from(it) == selected }.coerceAtLeast(0)
+        val state = androidx.compose.foundation.lazy.rememberLazyListState(position)
+        LaunchedEffect(position) {
+            if (state.layoutInfo.visibleItemsInfo.none { it.index == position }) state.scrollToItem(position)
+        }
+        LazyRow(state = state, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             items(charts, key = { ChartIdentity.from(it).stableKey() }) { chart ->
                 val identity = ChartIdentity.from(chart)
-                FilterChip(
-                    selected = identity == selected,
-                    onClick = { onChartSelected(identity) },
-                    label = { Text("${chart.songType.detailName()} ${chart.difficulty.detailName()} ${chart.level}") },
-                )
+                val accent = chart.difficulty.accentColor()
+                Column(Modifier.widthIn(min = 104.dp)
+                    .background(if (identity == selected) accent.copy(alpha = .16f) else MaterialTheme.colorScheme.surface,
+                        RoundedCornerShape(6.dp))
+                    .clickable { onChartSelected(identity) }.padding(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Box(Modifier.size(if (identity == selected) 56.dp else 18.dp, 3.dp).background(accent))
+                    Text(chart.songType.detailName() + " " + chart.difficulty.detailName() + " " + chart.level,
+                        style = MaterialTheme.typography.labelMedium)
+                    Text(achievements[identity]?.let { String.format(Locale.ROOT, "%.4f%%", it) } ?: "未游玩",
+                        fontWeight = FontWeight.Bold)
+                }
             }
         }
     }
@@ -285,10 +347,7 @@ private fun DifficultySwitcher(
 
 @Composable
 private fun DetailSection(title: String, content: @Composable () -> Unit) {
-    ElevatedCard(
-        modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.elevatedCardColors(containerColor = MaterialTheme.colorScheme.surface),
-    ) {
+    Column(Modifier.fillMaxWidth()) {
         Column(
             modifier = Modifier.padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -302,9 +361,10 @@ private fun DetailSection(title: String, content: @Composable () -> Unit) {
 @Composable
 private fun DetailValue(label: String, value: String) {
     DetailAttribute(label, Modifier.fillMaxWidth()) {
-        Column(verticalArrangement = Arrangement.spacedBy(2.dp), modifier = Modifier.padding(end = if (LocalDetailEditor.current != null) 32.dp else 0.dp)) {
-            Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Text(value, style = MaterialTheme.typography.bodyLarge)
+        Row(Modifier.fillMaxWidth().padding(end = if (LocalDetailEditor.current != null) 32.dp else 0.dp),
+            verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text(label, Modifier.weight(.36f), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(value, Modifier.weight(.64f), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
         }
     }
 }
@@ -334,7 +394,7 @@ private fun DetailJacket(chart: ChartRecord, modifier: Modifier = Modifier) {
     ) {
         AsyncImage(
             model = ImageRequest.Builder(context)
-                .data("https://assets2.lxns.net/maimai/jacket/${chart.songId}.png")
+                .data(chart.artworkUrl ?: "https://assets2.lxns.net/maimai/jacket/${chart.songId}.png")
                 .size(400)
                 .crossfade(150)
                 .build(),

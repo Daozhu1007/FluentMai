@@ -12,6 +12,7 @@ import dev.fluentmai.android.core.model.PlateKind
 import dev.fluentmai.android.core.model.availability
 import dev.fluentmai.android.core.model.buildPlayerRecordCatalog
 import dev.fluentmai.android.core.model.calculatePlateProgress
+import dev.fluentmai.android.core.model.theoreticalBestSet
 
 class MaimaiSongCatalogTest {
     @Test
@@ -192,6 +193,23 @@ class MaimaiSongCatalogTest {
     }
 
     @Test
+    fun fallbackCatalogReproducesDx2027TheoreticalRating() {
+        val json = checkNotNull(javaClass.classLoader?.getResource("lxns_song_list_fallback.json"))
+            .readText(Charsets.UTF_8)
+        val catalog = MaimaiSongCatalog.fromLxnsSongListJson(json)
+        val best = theoreticalBestSet(catalog.charts(), catalog.majorVersions())
+        assertEquals(26000, best.currentVersion?.majorVersion?.id)
+        assertEquals(35, best.oldBest.size)
+        assertEquals(15, best.newBest.size)
+        // Multiple 14.2 charts from both releases tie at the cutoff.
+        assertTrue(best.newBest.any { it.chart!!.chartVersion in 25500 until 26000 })
+        assertTrue(best.newBest.any { it.chart!!.chartVersion == 26000 })
+        assertEquals(11712, best.oldBest.sumOf { requireNotNull(it.rating) })
+        assertEquals(4921, best.newBest.sumOf { requireNotNull(it.rating) })
+        assertEquals(16633, best.rating)
+    }
+
+    @Test
     fun fallbackCatalogMatchesVerifiedVersionPlateRequirementCounts() {
         val json = checkNotNull(javaClass.classLoader?.getResource("lxns_song_list_fallback.json"))
             .readText(Charsets.UTF_8)
@@ -206,8 +224,9 @@ class MaimaiSongCatalogTest {
             21000 to 376,
             22000 to 492,
             23000 to 588,
-            24000 to 528,
-            25000 to 616,
+            // The DX 2027 snapshot removed song 1639 and songs 1197/1218 respectively.
+            24000 to 524,
+            25000 to 608,
         )
 
         expectedCounts.forEach { (versionId, expected) ->

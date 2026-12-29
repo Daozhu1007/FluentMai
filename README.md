@@ -4,11 +4,11 @@
 
 | Platform | Status | Download | Notes |
 | --- | --- | --- | --- |
-| Android | Beta | [Android APK](https://github.com/Daozhu1007/FluentMai/releases/tag/v0.3.4-beta) | Primary maintained platform; optimized signed Beta |
+| Android | Beta | [Android APK](https://github.com/Daozhu1007/FluentMai/releases/tag/v0.4.0-beta) | Primary maintained platform; optimized signed Beta |
 | iOS | Experimental Beta | [unsigned IPA](https://github.com/Daozhu1007/FluentMai/releases/tag/v0.2.4-beta) | User self-signing required; iOS 17+ |
 | Windows | Alpha / Development | Source only | Independent desktop implementation under `windows/` |
 
-FluentMai is an unofficial, local-first score companion for players of the mainland China version of maimai DX. This product repository carries three independent platform implementations. Android is currently the most mature platform; iOS and Windows remain experimental.
+FluentMai is an unofficial maimai DX companion. The Android app keeps separate cards for mainland China, International and Japan. Look up charts offline, set goals for an arcade session and review improvements after your next import.
 
 The platforms do not promise identical features, storage formats, or release dates. Android and iOS share selected Kotlin Multiplatform domain code in `core/model`; Windows remains a separate Python/PyQt6 application. Android data migration and Room schema guarantees do not apply to iOS or Windows.
 
@@ -22,7 +22,7 @@ The platforms do not promise identical features, storage formats, or release dat
 
 Across the product, FluentMai focuses on importing, validating, browsing, and analyzing score data locally. Platform capabilities currently differ:
 
-- Android provides the broadest feature set: Wahlap import, Room persistence, quarantine, B35/B15 and Rating analysis, chart search, plate progress, trends, recommendations, and optional user-triggered uploads.
+- Android supports Wahlap authorization or manual import for mainland China and saved web pages or DXRating JSON for International and Japan. Each profile has separate B35, B15 and Rating calculations. Compare regions in chart details. Plate progress, fitted recommendations and community uploads are available on mainland China profiles.
 - iOS is an experimental SwiftUI client backed by the shared KMP score/Rating domain layer. Its unsigned IPA is a real device build, but it must be signed by the user before installation.
 - Windows provides an independent local SQLite database, manual import flows, score and chart browsing, catalog caches, and a PyQt6 desktop UI. It does not share Android's database or migration path.
 
@@ -32,7 +32,7 @@ See [Product Scope](docs/PRODUCT_SCOPE.md), [Privacy Model](docs/PRIVACY_MODEL.m
 
 Current mobile releases:
 
-- `v0.3.4-beta` — Android optimized signed Beta APK (versionCode 18).
+- `v0.4.0-beta` — Android optimized signed Beta APK (versionCode 19).
 - `v0.2.4-beta` — iOS unsigned `iphoneos arm64` IPA (unchanged).
 - Windows does not yet have a public release. CI artifacts are development evidence, not a Windows release.
 
@@ -44,9 +44,13 @@ Future platform-specific tags use these forms:
 
 Platforms follow independent release cycles; the earlier `v0.2.4-beta` synchronized Android and iOS test artifacts under one tag.
 
-Android v0.3.3 Beta retains the existing interface, improves chart-query performance and upload compatibility, and keeps the About version synchronized with the APK. It lets you retry failed WeChat authorization with a fresh link each time you click **重新授权并打开微信**, without a cumulative attempt limit. Authorization never retries automatically. The optional background-permission introduction appears once, can be skipped, and remains accessible from Settings. Compatible existing Beta installations can be upgraded in place while retaining local data. See the [Android guide](docs/platforms/android.md) for installation and validation boundaries.
+### Android quick start
 
-Android v0.3.4 Beta rebuilds [Rating recommendations](docs/RATING_RECOMMENDATIONS.md) around B35/B15, Diving Fish fitted constants, and achievement targets. Each result lists up to three charts with a target achievement and estimated Rating gain.
+1. Tap the profile name to create a card in the desired region. On upgrade, the original database belongs to the default mainland China card.
+2. Open **导入**. For International or Japan, sign in and select a card in your system browser. Save the profile and difficulty pages, then share the files with FluentMai or open them from the app. Review the player, region and coverage before confirming.
+3. Use the add button on a chart to set a target in **出勤**. Start a session before playing. Import again before ending it to review your progress.
+
+See the [regional import and session guide](docs/ANDROID_040.md). The overseas HTML parser has been tested with synthetic samples. Real player exports are still needed to verify compatibility.
 
 ## Repository layout
 
@@ -82,13 +86,15 @@ Detailed Windows commands and known limitations are in [windows/README.md](windo
 
 ## Screenshots
 
-The current screenshots show the Android Beta and local synthetic/test data.
+Captured on an Android 14 emulator using synthetic player names and scores.
 
-| Home B50 | Unified chart browser | Chart detail |
+| Scores | Library | Session review |
 | --- | --- | --- |
-| <img src="docs/screenshots/home-b50.png" width="260" alt="FluentMai Android home B50"> | <img src="docs/screenshots/chart-browser.png" width="260" alt="FluentMai Android chart browser"> | <img src="docs/screenshots/chart-detail.png" width="260" alt="FluentMai Android chart detail"> |
+| <img src="docs/screenshots/v040/scores.png" width="250" alt="Scores"> | <img src="docs/screenshots/v040/catalog.png" width="250" alt="Library"> | <img src="docs/screenshots/v040/visit.png" width="250" alt="Session review"> |
 
-Authentication URLs, tokens, cookies, raw imported pages, databases, logs, and user score data are deliberately excluded from the repository.
+| Chart details | Regions | Tablet |
+| --- | --- | --- |
+| <img src="docs/screenshots/v040/chart.png" width="250" alt="Chart details"> | <img src="docs/screenshots/v040/regions.png" width="250" alt="Regions"> | <img src="docs/screenshots/v040/tablet.png" width="250" alt="Tablet"> |
 
 ## Privacy and security
 

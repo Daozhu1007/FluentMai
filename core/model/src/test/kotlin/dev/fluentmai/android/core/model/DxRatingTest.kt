@@ -25,10 +25,14 @@ class DxRatingTest {
     }
 
     @Test
-    fun doesNotAddAllPerfectBonusForCurrentRules() {
-        assertEquals(303, calculateDxRating(levelValue = 13.5, achievement = 100.6217, comboFlag = "ap"))
-        assertEquals(303, calculateDxRating(levelValue = 13.5, achievement = 100.6217, comboFlag = "APP"))
-        assertEquals(303, calculateDxRating(levelValue = 13.5, achievement = 100.6217, comboFlag = "fcp"))
+    fun addsOneAfterRoundingOnlyForAllPerfect() {
+        for (flag in listOf("ap", "APP", "AP+", "applus")) {
+            assertEquals(304, calculateDxRating(13.5, 100.6217, flag))
+            assertEquals(304, calculateSingleSongRating(13.5, 100.6217, flag).rating)
+        }
+        for (flag in listOf(null, "fc", "fcp", "FC+", "unknown")) {
+            assertEquals(303, calculateDxRating(13.5, 100.6217, flag))
+        }
     }
 
     @Test

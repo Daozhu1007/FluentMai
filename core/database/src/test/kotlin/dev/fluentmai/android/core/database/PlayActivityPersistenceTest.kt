@@ -29,8 +29,8 @@ class PlayActivityPersistenceTest {
 
     @Test fun sevenToEightMigrationRetainsExistingExactPc() = runTest {
         val context = RuntimeEnvironment.getApplication()
-        val name = "pc-bound-migration-${java.util.UUID.randomUUID()}.db"
-        var database = Room.databaseBuilder(context, FluentMaiDatabase::class.java, name).build()
+        val name = "pc8.db"
+        var database = Room.databaseBuilder(context, FluentMaiDatabase::class.java, name).setJournalMode(androidx.room.RoomDatabase.JournalMode.TRUNCATE).build()
         try {
             database.openHelper.writableDatabase
             database.close()
@@ -41,8 +41,8 @@ class PlayActivityPersistenceTest {
                 old.execSQL("INSERT INTO chart_play_counts VALUES ('Song','DX','MASTER',71)")
                 old.version = 7
             }
-            database = Room.databaseBuilder(context, FluentMaiDatabase::class.java, name)
-                .addMigrations(FluentMaiDatabase.MIGRATION_7_8).build()
+            database = Room.databaseBuilder(context, FluentMaiDatabase::class.java, name).setJournalMode(androidx.room.RoomDatabase.JournalMode.TRUNCATE)
+                .addMigrations(FluentMaiDatabase.MIGRATION_7_8, FluentMaiDatabase.MIGRATION_8_9).build()
             assertEquals("71", FluentMaiRepository(database).playCounts().single().displayText())
             assertFalse(database.playActivityDao().counts().single().isUpperBound)
         } finally { database.close(); context.deleteDatabase(name) }
@@ -65,8 +65,8 @@ class PlayActivityPersistenceTest {
 
     @Test fun sixToSevenMigrationPreservesScoresAndRatingAndCreatesNewTables() = runTest {
         val context = RuntimeEnvironment.getApplication()
-        val name = "activity-migration-${java.util.UUID.randomUUID()}.db"
-        var database = Room.databaseBuilder(context, FluentMaiDatabase::class.java, name).build()
+        val name = "pc7.db"
+        var database = Room.databaseBuilder(context, FluentMaiDatabase::class.java, name).setJournalMode(androidx.room.RoomDatabase.JournalMode.TRUNCATE).build()
         try {
             val db = database.openHelper.writableDatabase
             db.execSQL("INSERT INTO rating_history VALUES ('rating', 100, 16000, 'MANUAL', NULL, 100, 100)")
@@ -79,11 +79,11 @@ class PlayActivityPersistenceTest {
                 old.execSQL("DROP TABLE chart_play_counts")
                 old.version = 6
             }
-            database = Room.databaseBuilder(context, FluentMaiDatabase::class.java, name)
-                .addMigrations(FluentMaiDatabase.MIGRATION_6_7, FluentMaiDatabase.MIGRATION_7_8).build()
+            database = Room.databaseBuilder(context, FluentMaiDatabase::class.java, name).setJournalMode(androidx.room.RoomDatabase.JournalMode.TRUNCATE)
+                .addMigrations(FluentMaiDatabase.MIGRATION_6_7, FluentMaiDatabase.MIGRATION_7_8, FluentMaiDatabase.MIGRATION_8_9).build()
             assertEquals(16000, database.ratingHistoryDao().getAll().single().rating)
             assertEquals(100.5, database.scoreRecordDao().getAll().single().achievement, .00001)
-            assertEquals(8, database.openHelper.writableDatabase.version)
+            assertEquals(9, database.openHelper.writableDatabase.version)
             assertTrue(database.playActivityDao().records().isEmpty())
             assertTrue(database.playActivityDao().counts().isEmpty())
             database.playActivityDao().add(listOf(PlayRecordEntity("1", null, "Song", "DX", "MASTER", 100L, null, null, null, null)))

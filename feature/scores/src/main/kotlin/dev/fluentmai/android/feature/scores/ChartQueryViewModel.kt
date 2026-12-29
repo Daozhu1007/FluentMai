@@ -239,7 +239,7 @@ internal class ChartQueryViewModel(
             val startedAt = SystemClock.elapsedRealtime()
             val result = withContext(Dispatchers.Default) {
                 val context = currentCoroutineContext()
-                queryEngine.query(filters, currentVersion, favorites = favoriteSnapshot, checkCancellation = { context.ensureActive() })
+                queryEngine.query(filters, currentVersion, limit = Int.MAX_VALUE, favorites = favoriteSnapshot, checkCancellation = { context.ensureActive() })
             }
             if (engine !== queryEngine || _uiState.value.filters != filters || favorites != favoriteSnapshot) return@launch
             Log.i(

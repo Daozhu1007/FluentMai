@@ -14,6 +14,7 @@ tasks.withType<org.jetbrains.kotlin.gradle.tasks.KotlinCompile>().configureEach 
 sourceSets {
     test {
         resources.srcDir(rootProject.file("fixtures"))
+        resources.srcDir(rootProject.file("app/src/main/assets"))
     }
 }
 

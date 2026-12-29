@@ -194,7 +194,10 @@ private fun RecommendationCard(
         elevation = chartCardElevation(),
     ) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(chart.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(chart.title, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                AddGoal(chart, recommendation.targetAchievement)
+            }
             RecommendationNote("$difficulty · ${chart.songType.divingFishName} · 定数 ${chart.levelValue}")
             Row(
                 modifier = Modifier.fillMaxWidth(),

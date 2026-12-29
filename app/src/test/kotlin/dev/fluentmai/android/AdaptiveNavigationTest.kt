@@ -8,7 +8,7 @@ import org.junit.Test
 class AdaptiveNavigationTest {
     @Test
     fun productNavigationHasExactlyFourConvergedDestinations() {
-        assertEquals(listOf("首页", "导入", "谱面", "工具"), AppTab.entries.map { it.label })
+        assertEquals(listOf("成绩", "曲库", "出勤", "工具"), primaryTabs.map { it.label })
     }
 
     @Test

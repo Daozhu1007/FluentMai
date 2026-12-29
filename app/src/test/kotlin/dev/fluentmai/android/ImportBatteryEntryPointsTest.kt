@@ -21,7 +21,8 @@ class ImportBatteryEntryPointsTest {
     }
 
     @Test fun quickRetryAndCookieEntriesRetainTheirOperationalPermissions() {
-        val activity = source("app/src/main/kotlin/dev/fluentmai/android/MainActivity.kt")
+        val activity = source("app/src/main/kotlin/dev/fluentmai/android/MainActivity.kt") +
+            source("app/src/main/kotlin/dev/fluentmai/android/AppShell.kt")
         val quick = activity.substringAfter("val requestWechatAuthorization:").substringBefore("suspend fun refreshState")
         assertTrue(quick.contains("batteryAccess.runImport"))
         assertTrue(quick.contains("requestNotifications()"))

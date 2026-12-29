@@ -155,11 +155,10 @@ fun ImportScreen(
                 .padding(20.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-        Text(text = "导入与上传", style = MaterialTheme.typography.headlineSmall)
 
         Surface(
             modifier = Modifier.fillMaxWidth(),
-            shape = MaterialTheme.shapes.small,
+            shape = MaterialTheme.shapes.large,
             color = moduleBackgroundColor,
             tonalElevation = 0.dp,
         ) {
@@ -167,7 +166,7 @@ fun ImportScreen(
                 modifier = Modifier.padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                Text(text = "微信 Hook 导入", style = MaterialTheme.typography.titleMedium)
+                Text(text = "微信授权", style = MaterialTheme.typography.titleMedium)
                 if (authRetryAvailable) {
                     Text(text = "华立登录未成功", style = MaterialTheme.typography.titleMedium)
                     Text(text = "本次授权已失效，请重新授权")
@@ -197,40 +196,7 @@ fun ImportScreen(
 
         Surface(
             modifier = Modifier.fillMaxWidth(),
-            shape = MaterialTheme.shapes.small,
-            color = moduleBackgroundColor,
-            tonalElevation = 0.dp,
-        ) {
-            Column(
-                modifier = Modifier.padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                Text(text = "Wahlap Cookie 导入", style = MaterialTheme.typography.titleMedium)
-                OutlinedTextField(
-                    value = wahlapCookieInput,
-                    onValueChange = onWahlapCookieInputChanged,
-                    enabled = !otherActionsBlocked,
-                    label = { Text(text = "Cookie / Reqable 请求头") },
-                    visualTransformation = PasswordVisualTransformation(),
-                    minLines = 3,
-                    maxLines = 6,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                Button(
-                    onClick = onImportWahlapCookie,
-                    enabled = !otherActionsBlocked && wahlapCookieInput.isNotBlank(),
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Icon(imageVector = Icons.Filled.PlayArrow, contentDescription = null)
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(text = if (isImporting) "导入中" else "使用 Cookie 导入本地成绩")
-                }
-            }
-        }
-
-        Surface(
-            modifier = Modifier.fillMaxWidth(),
-            shape = MaterialTheme.shapes.small,
+            shape = MaterialTheme.shapes.large,
             color = moduleBackgroundColor,
             tonalElevation = 0.dp,
         ) {
@@ -255,6 +221,45 @@ fun ImportScreen(
             }
         }
 
+        var manual by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf(false) }
+        androidx.compose.material3.TextButton(onClick = { manual = !manual }) {
+            Text(if (manual) "收起手动导入" else "使用 Cookie 手动导入")
+        }
+        if (manual) {
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = MaterialTheme.shapes.large,
+            color = moduleBackgroundColor,
+            tonalElevation = 0.dp,
+        ) {
+            Column(
+                modifier = Modifier.padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Text(text = "手动导入", style = MaterialTheme.typography.titleMedium)
+                OutlinedTextField(
+                    value = wahlapCookieInput,
+                    onValueChange = onWahlapCookieInputChanged,
+                    enabled = !otherActionsBlocked,
+                    label = { Text(text = "Cookie / Reqable 请求头") },
+                    visualTransformation = PasswordVisualTransformation(),
+                    minLines = 3,
+                    maxLines = 6,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Button(
+                    onClick = onImportWahlapCookie,
+                    enabled = !otherActionsBlocked && wahlapCookieInput.isNotBlank(),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Icon(imageVector = Icons.Filled.PlayArrow, contentDescription = null)
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(text = if (isImporting) "导入中" else "使用 Cookie 导入本地成绩")
+                }
+            }
+        }
+
+        }
         ImportDiagnosticPanel(diagnosticReport, diagnosticStorageFailed,
             onExportDiagnostic, onCopyDiagnosticSummary)
 
@@ -309,7 +314,7 @@ fun ImportScreen(
         }
         Surface(
             modifier = Modifier.fillMaxWidth(),
-            shape = MaterialTheme.shapes.small,
+            shape = MaterialTheme.shapes.large,
             color = moduleBackgroundColor,
             tonalElevation = 0.dp,
         ) {

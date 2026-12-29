@@ -11,7 +11,7 @@ fun theoreticalBestSet(charts: List<ChartRecord>, versions: List<MaimaiMajorVers
         .filter { it.ratingBucket(current) == bucket }.take(count).map { chart ->
         val score = ScoreRecord(ChartIdentity.from(chart).stableKey(), chart.songId, chart.title, chart.songType,
             chart.difficulty, chart.level, chart.levelIndex, 101.0, null, "app", null, "theoretical", 0)
-        MaimaiRatedScore(score, chart, calculateDxRating(requireNotNull(chart.levelValue), 101.0))
+        MaimaiRatedScore(score, chart, calculateDxRating(requireNotNull(chart.levelValue), score.achievement, score.fc))
     }
     return MaimaiBestSet(newBest = best(MaimaiRatingBucket.CURRENT, 15),
         oldBest = best(MaimaiRatingBucket.OLD, 35), ineligible = emptyList(), currentVersion = current)

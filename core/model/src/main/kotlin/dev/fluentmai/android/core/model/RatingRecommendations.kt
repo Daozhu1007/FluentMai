@@ -65,7 +65,7 @@ fun buildRatingRecommendations(
             val score = record.score ?: return@mapNotNull null
             val constant = record.chart.levelValue.validConstant() ?: return@mapNotNull null
             if (!score.achievement.isFinite()) return@mapNotNull null
-            MaimaiRatedScore(score, record.chart, calculateDxRating(constant, score.achievement))
+            MaimaiRatedScore(score, record.chart, calculateDxRating(constant, score.achievement, score.fc))
         },
         currentVersion,
     )
@@ -76,7 +76,7 @@ fun buildRatingRecommendations(
     val cutoff = bucketBest.lastOrNull()?.rating
         ?: return RatingRecommendationResult(RatingRecommendationAvailability.BUCKET_EMPTY)
     val fittedRatings = bestSet.all.mapNotNull { entry ->
-        entry.chart?.fittedConstant.validConstant()?.let { calculateDxRating(it, entry.score.achievement) }
+        entry.chart?.fittedConstant.validConstant()?.let { calculateDxRating(it, entry.score.achievement, entry.score.fc) }
     }
     val limit = fittedRatings.maxOrNull()?.plus(FITTED_RATING_MARGIN)
         ?: return RatingRecommendationResult(RatingRecommendationAvailability.FITTED_BASELINE_UNAVAILABLE)
@@ -126,9 +126,9 @@ private fun PlayerChartRecord.bestTarget(
     // cannot qualify once one misses the cutoff or has already been achieved.
     for (target in targets) {
         if (target <= currentAchievement) break
-        val gain = calculateDxRating(constant, target) - cutoff
+        val gain = calculateDxRating(constant, target, score?.fc) - cutoff
         if (gain <= 0) break
-        val fittedRating = calculateDxRating(fittedConstant, target)
+        val fittedRating = calculateDxRating(fittedConstant, target, score?.fc)
         if (fittedRating > fittedLimit) continue
         val candidate = RatingRecommendation(identity, chart, target, gain, fittedRating, gap)
         if (best == null || priority.compare(candidate, best) < 0) best = candidate

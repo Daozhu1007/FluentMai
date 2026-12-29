@@ -7,8 +7,8 @@ import dev.fluentmai.android.feature.scores.B50ProfileResult
 import org.json.JSONObject
 
 /** Local display-only snapshot captured during FluentMai's own authenticated import. */
-internal class B50PlayerStore(context: Context) {
-    private val preferences = context.applicationContext.getSharedPreferences("wahlap_player_display", Context.MODE_PRIVATE)
+internal class B50PlayerStore(context: Context, suffix: String = "") {
+    private val preferences = context.applicationContext.getSharedPreferences("wahlap_player_display" + suffix, Context.MODE_PRIVATE)
     val revision: Int get() = preferences.getString("profile", null).hashCode()
 
     fun capture(homeHtml: String) {

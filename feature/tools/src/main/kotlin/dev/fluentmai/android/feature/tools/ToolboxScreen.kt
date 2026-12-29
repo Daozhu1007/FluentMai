@@ -96,6 +96,7 @@ fun ToolboxScreen(
     onOpenSettings: () -> Unit,
     scrollToTopRequestId: Int = 0,
     modifier: Modifier = Modifier,
+    showChinaOptions: Boolean = true,
     kaleidScopeRepository: KaleidScopeRepository = ReviewedKaleidScopeRepository,
     playRecords: List<dev.fluentmai.android.core.model.PlayRecord> = emptyList(),
 ) {
@@ -129,7 +130,7 @@ fun ToolboxScreen(
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text("工具箱", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
                     Text(
-                        "实用计算与本地 Rating 时间轴",
+                        "计算 · 趋势 · 设置",
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
@@ -143,7 +144,7 @@ fun ToolboxScreen(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
-                ToolSection.entries.forEach { item ->
+                ToolSection.entries.filter { showChinaOptions || it != ToolSection.KALEID }.forEach { item ->
                     FilterChip(
                         selected = section == item,
                         onClick = { sectionName = item.name },
@@ -162,7 +163,7 @@ fun ToolboxScreen(
                 ToolSection.ACHIEVEMENT -> AchievementCalculator(charts)
                 ToolSection.KALEID -> KaleidScopeStatus(kaleidScopeRepository.currentCatalog())
                 ToolSection.TREND -> Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                    PlayActivityHeatmap(playRecords)
+                    if (showChinaOptions) PlayActivityHeatmap(playRecords)
                     RatingTrend(
                     history = ratingHistory,
                     onAdd = onAddManualRating,
@@ -179,7 +180,7 @@ fun ToolboxScreen(
 @Composable
 private fun TheoreticalRatingCard(best: dev.fluentmai.android.core.model.MaimaiBestSet) {
     var expanded by rememberSaveable { mutableStateOf(false) }
-    ToolCard("当前版本理论Rating", "") {
+    ToolCard("理论 Rating", "") {
         Text(if (best.all.isEmpty()) "曲库尚未就绪" else best.rating.toString(),
             style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Bold)
         Text("Best35 ${best.oldBest.sumOf { it.rating ?: 0 }} + Best15 ${best.newBest.sumOf { it.rating ?: 0 }}")
@@ -188,8 +189,8 @@ private fun TheoreticalRatingCard(best: dev.fluentmai.android.core.model.MaimaiB
             Text(if (expanded) "收起理论 B50" else "展开理论 B50")
         }
         if (expanded) {
-            listOf("旧版本 Best35" to best.oldBest,
-                "${best.currentVersion?.majorVersion?.name ?: "当前大版本"} Best15" to best.newBest).forEach { (label, items) ->
+            listOf("旧谱 Best35" to best.oldBest,
+                "${best.newBestLabel} Best15" to best.newBest).forEach { (label, items) ->
                 HorizontalDivider()
                 Text("$label · ${items.size} 张", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
                 items.forEachIndexed { index, item ->
@@ -215,10 +216,11 @@ private fun TheoreticalRatingCard(best: dev.fluentmai.android.core.model.MaimaiB
 private fun RatingCalculator() {
     var constantText by rememberSaveable { mutableStateOf("") }
     var achievementText by rememberSaveable { mutableStateOf("") }
+    var allPerfect by rememberSaveable { mutableStateOf(false) }
     var result by remember { mutableStateOf<SingleSongRatingCalculation?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
 
-    ToolCard("单曲 Rating 计算", "公式输入只有谱面定数与达成率；达成率按 100.5% 封顶参与 Rating。") {
+    ToolCard("单曲 Rating 计算", "达成率按 100.5% 封顶，AP 和 AP+ 在取整后加 1 分。") {
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             DecimalField(
                 value = constantText,
@@ -233,13 +235,21 @@ private fun RatingCalculator() {
                 modifier = Modifier.weight(1f),
             )
         }
+        FilterChip(
+            selected = allPerfect,
+            onClick = {
+                allPerfect = !allPerfect
+                result = null
+            },
+            label = { Text("AP / AP+（+1）") },
+        )
         Button(
             onClick = {
                 result = null
                 error = runCatching {
                     val constant = constantText.toDoubleOrNull() ?: kotlin.error("请输入有效谱面定数")
                     val achievement = achievementText.toDoubleOrNull() ?: kotlin.error("请输入有效达成率")
-                    result = calculateSingleSongRating(constant, achievement)
+                    result = calculateSingleSongRating(constant, achievement, if (allPerfect) "ap" else null)
                 }.exceptionOrNull()?.message
             },
         ) { Text("计算") }
@@ -250,7 +260,7 @@ private fun RatingCalculator() {
                 Text("成绩等级 ${calculation.rank.displayName} · 系数 ${calculation.coefficient.format(1)}")
                 Text(
                     "floor(${calculation.levelValue.format(1)} × ${calculation.cappedAchievement.format(4)}% ÷ 100 × " +
-                        "${calculation.coefficient.format(1)})",
+                        "${calculation.coefficient.format(1)})" + if (allPerfect) " + 1" else "",
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 if (calculation.achievement > calculation.cappedAchievement) {
@@ -259,7 +269,7 @@ private fun RatingCalculator() {
             }
         }
         SourceNote(
-            "Rating 阶段系数与边界由 core:model 回归测试锁定；结果向下取整，FC/AP 不提供额外 Rating。",
+            "从舞萌 DX 2027 起，新旧谱面均可获得 AP 加分。FC 和 FC+ 不加分。",
         )
     }
 }
@@ -675,7 +685,7 @@ private fun RatingTrend(
             .sortedBy { it.recordedAtEpochMillis }
     }
 
-    ToolCard("Rating Trend", "只绘制真实本地记录；不会根据现有分数反推或伪造过去时间点。") {
+    ToolCard("Rating 趋势", "导入自动记录，也可以补记历史分数。") {
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -770,10 +780,10 @@ private fun RatingTrendChart(entries: List<RatingHistoryEntry>) {
     val maxRating = sorted.maxOf { it.rating }
     val minTime = sorted.first().recordedAtEpochMillis
     val maxTime = sorted.last().recordedAtEpochMillis
-    OutlinedCard(
+    Surface(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(8.dp),
-        colors = CardDefaults.outlinedCardColors(containerColor = MaterialTheme.colorScheme.surface),
+        shape = RoundedCornerShape(14.dp),
+        color = MaterialTheme.colorScheme.surface,
     ) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
@@ -821,10 +831,10 @@ private fun RatingHistoryRow(
     onEdit: () -> Unit,
     onDelete: () -> Unit,
 ) {
-    OutlinedCard(
+    Surface(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(8.dp),
-        colors = CardDefaults.outlinedCardColors(containerColor = MaterialTheme.colorScheme.surface),
+        shape = RoundedCornerShape(14.dp),
+        color = MaterialTheme.colorScheme.surface,
     ) {
         Row(
             modifier = Modifier
@@ -923,10 +933,10 @@ private fun ToolCard(
     subtitle: String,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    OutlinedCard(
+    Surface(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(8.dp),
-        colors = CardDefaults.outlinedCardColors(containerColor = MaterialTheme.colorScheme.surface),
+        shape = RoundedCornerShape(14.dp),
+        color = MaterialTheme.colorScheme.surface,
     ) {
         Column(
             modifier = Modifier.padding(16.dp),

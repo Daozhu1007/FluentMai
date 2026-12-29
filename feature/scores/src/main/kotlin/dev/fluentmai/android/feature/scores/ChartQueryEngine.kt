@@ -136,7 +136,8 @@ internal class ChartQueryEngine private constructor(
                         chart.songVersionName.orEmpty(),
                         chart.chartVersionName.orEmpty(),
                         chart.bpm?.toString().orEmpty(),
-                        chart.songId.toString(),
+                        chart.publicSongId ?: chart.songId.toString(),
+                        chart.publicSheetId.orEmpty(),
                         "${chart.songId}-${chart.songType.name}-${chart.difficulty.name}",
                         chart.difficulty.name,
                         chart.songType.name,
@@ -272,6 +273,7 @@ internal enum class ChartGenreFilter(val label: String) {
 
 internal enum class ChartVersionFilter(val label: String, private val versionId: Int? = null) {
     All("全部版本"),
+    Dx2027("舞萌DX 2027", 26000),
     Dx2026("舞萌DX 2026", 25500),
     Dx2025("舞萌DX 2025", 25000),
     Dx2024("舞萌DX 2024", 24000),
@@ -292,13 +294,47 @@ internal enum class ChartVersionFilter(val label: String, private val versionId:
     Green("GreeN · 超", 12000),
     MaimaiPlus("maimai PLUS · 真", 11000),
     Maimai("maimai · 真", 10000),
-    Classic("旧框时代");
+    Classic("旧框时代"),
+    Overseas27("MAGiCAL", 100028),
+    Overseas26("CiRCLE PLUS", 100027),
+    Overseas25("CiRCLE", 100026),
+    Overseas24("PRiSM PLUS", 100025),
+    Overseas23("PRiSM", 100024),
+    Overseas22("BUDDiES PLUS", 100023),
+    Overseas21("BUDDiES", 100022),
+    Overseas20("FESTiVAL PLUS", 100021),
+    Overseas19("FESTiVAL", 100020),
+    Overseas18("UNiVERSE PLUS", 100019),
+    Overseas17("UNiVERSE", 100018),
+    Overseas16("Splash PLUS", 100017),
+    Overseas15("Splash", 100016),
+    Overseas14("maimaiでらっくす PLUS", 100015),
+    Overseas13("maimaiでらっくす", 100014),
+    Overseas12("FiNALE", 100013),
+    Overseas11("MiLK PLUS", 100012),
+    Overseas10("MiLK", 100011),
+    Overseas9("MURASAKi PLUS", 100010),
+    Overseas8("MURASAKi", 100009),
+    Overseas7("PiNK PLUS", 100008),
+    Overseas6("PiNK", 100007),
+    Overseas5("ORANGE PLUS", 100006),
+    Overseas4("ORANGE", 100005),
+    Overseas3("GreeN PLUS", 100004),
+    Overseas2("GreeN", 100003),
+    Overseas1("maimai PLUS", 100002),
+    Overseas0("maimai", 100001);
+
+    companion object {
+        fun forRegion(region: dev.fluentmai.android.core.model.Region) = entries.filter {
+            it == All || ((it.versionId ?: 0) >= 100001) == (region != dev.fluentmai.android.core.model.Region.CN)
+        }
+    }
 
     fun matches(chart: ChartRecord, currentVersion: Int): Boolean =
         when (this) {
             All -> true
             Classic -> chart.majorVersionId()?.let { it < 20000 } == true
-            else -> chart.majorVersionId() == versionId
+            else -> if ((versionId ?: 0) >= 100001) chart.chartVersion == versionId else chart.majorVersionId() == versionId
         }
 }
 

@@ -92,7 +92,7 @@ internal fun previewChart() = ChartRecord(
 
 @Composable
 fun rememberResetChartFilters(): () -> Unit {
-    val model: ChartQueryViewModel = androidx.lifecycle.viewmodel.compose.viewModel()
-    val playerModel: PlayerRecordsViewModel = androidx.lifecycle.viewmodel.compose.viewModel()
+    val model: ChartQueryViewModel = androidx.lifecycle.viewmodel.compose.viewModel(key = "ChartQueryViewModel-" + LocalProfile.current.id)
+    val playerModel: PlayerRecordsViewModel = androidx.lifecycle.viewmodel.compose.viewModel(key = "PlayerRecordsViewModel-" + LocalProfile.current.id)
     return { model.resetFilters(); model.saveScroll(0, 0); playerModel.resetSettings() }
 }

@@ -85,7 +85,7 @@ fun PlayerProgressScreen(
     scrollToTopRequestId: Int = 0,
     modifier: Modifier = Modifier,
 ) {
-    val recordsViewModel: PlayerRecordsViewModel = viewModel()
+    val recordsViewModel: PlayerRecordsViewModel = viewModel(key = "PlayerRecordsViewModel-" + LocalProfile.current.id)
     val state by recordsViewModel.uiState.collectAsStateWithLifecycle()
     val operatingVersion = remember(majorVersions, charts) {
         resolveCurrentMaimaiVersion(majorVersions, charts)

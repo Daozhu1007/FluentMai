@@ -59,7 +59,7 @@ fun B50PosterScreen(
 ) {
     val context = LocalContext.current.applicationContext
     val scope = rememberCoroutineScope()
-    val state: B50PosterViewModel = viewModel(key = "experimental-b50-poster")
+    val state: B50PosterViewModel = viewModel(key = "experimental-b50-poster-" + LocalProfile.current.id)
     val best = remember(scores, charts, majorVersions) { posterBestSet(scores, charts, majorVersions) }
     val loadCurrentProfile by rememberUpdatedState(loadProfile)
     val preferences = remember(context) { context.getSharedPreferences("b50_poster", android.content.Context.MODE_PRIVATE) }

@@ -8,6 +8,8 @@ import dev.fluentmai.android.core.model.RatingHistorySource
 import dev.fluentmai.android.core.model.ScoreRecord
 import dev.fluentmai.android.core.model.SongType
 import java.util.UUID
+import androidx.room.withTransaction
+import dev.fluentmai.android.core.importer.ImportPreview
 import dev.fluentmai.android.core.importer.ImportTimingObserver
 import dev.fluentmai.android.core.importer.measure
 import dev.fluentmai.android.core.model.DiagnosticStage
@@ -16,6 +18,21 @@ class FluentMaiRepository(
     private val database: FluentMaiDatabase,
     private val importObserver: ImportTimingObserver = ImportTimingObserver.None,
 ) {
+    suspend fun savePreview(preview: ImportPreview) = database.withTransaction {
+        val rows = preview.changes
+        require(rows.all { it.sourceBatchId == preview.batch.id && it.id.startsWith("dsht_") })
+        database.scoreRecordDao().insertAll(rows.map(ScoreRecord::toEntity))
+        database.importBatchDao().insert(preview.batch.toEntity())
+    }
+
+    suspend fun resolveLegacy(score: ScoreRecord, chart: dev.fluentmai.android.core.model.ChartRecord): Boolean {
+        require(chart.region == dev.fluentmai.android.core.model.Region.CN && chart.songId > 0 && score.songId == null)
+        require(score.title == chart.title && score.songType == chart.songType && score.levelIndex == chart.levelIndex)
+        val newId = "cn:" + chart.songId + ":" + chart.songType.name + ":" + chart.levelIndex
+        return database.scoreRecordDao().resolveLegacy(score.id, score.sourceBatchId, score.title, score.songType.name,
+            score.levelIndex, newId, chart.songId) == 1
+    }
+
     suspend fun scoreCount(): Int =
         database.scoreRecordDao().count()
 

@@ -53,6 +53,7 @@ class ScoreRecordValidator {
         val mappedDifficulty = levelIndex?.let(Difficulty::fromLevelIndex)
         val difficulty = parsed.difficulty ?: mappedDifficulty
 
+        if (parsed.ambiguousIdentity) reasons += "ambiguous_chart"
         if (title.isBlank()) reasons += "blank_title"
         if (level.isBlank()) reasons += "blank_level"
         if (achievement == null || achievement < 0.0 || achievement > 101.0 || !achievement.isFinite()) {
@@ -79,7 +80,8 @@ class ScoreRecordValidator {
 
         return ValidationOutcome.Valid(
             ScoreRecordDraft(
-                id = ScoreRecordIds.idFor(
+                id = parsed.songId?.takeIf { it > 0 }?.let { "cn:$it:${parsed.songType.name}:$levelIndex" }
+                    ?: ScoreRecordIds.idFor(
                     title = title,
                     levelIndex = levelIndex!!,
                     songType = parsed.songType,
@@ -89,7 +91,7 @@ class ScoreRecordValidator {
                 songType = parsed.songType,
                 difficulty = difficulty!!,
                 level = level,
-                levelIndex = levelIndex,
+                levelIndex = requireNotNull(levelIndex),
                 achievement = achievement!!,
                 dxScore = parsed.dxScore,
                 fc = parsed.fc?.trim()?.takeIf { it.isNotBlank() },

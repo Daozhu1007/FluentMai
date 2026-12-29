@@ -56,6 +56,7 @@ open class ImportForegroundService : Service() {
 
     override fun onBind(intent: Intent?): IBinder? = null
 
+    private var targetProfile = dev.fluentmai.android.core.model.PlayerProfile.Default
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         serviceStartId = startId
         if (intent?.action == CANCEL_WAIT) {
@@ -75,19 +76,23 @@ open class ImportForegroundService : Service() {
             stopSelf(startId); return START_NOT_STICKY
         }
         if (handoffRequestId == 0L && QuickAuthRuntime.coordinator?.state?.value?.active == true) return START_NOT_STICKY
-        if (retry && (previous.phase != ImportTaskPhase.AuthRetryAvailable ||
+        if (retry && (previous.profileId != ProfileStore(applicationContext).current.id || previous.phase != ImportTaskPhase.AuthRetryAvailable ||
                 previous.id != intent.getLongExtra(TASK_ID, -1) ||
                 previous.authAttempt != intent.getIntExtra(ATTEMPT_NUMBER, -1) ||
                 previous.executionId != intent.getLongExtra(CAPTURE_EXECUTION, 0L))) { stopSelf(startId); return START_NOT_STICKY }
         if (intent?.action != WAIT && !cookie && !retry) { stopSelf(startId); return START_NOT_STICKY }
         // Starting a new session is explicit; an available fresh retry cannot be bypassed by WAIT.
         if (!retry && !cookie && previous.phase == ImportTaskPhase.AuthRetryAvailable) return START_NOT_STICKY
+        val store = ProfileStore(applicationContext)
+        val requestedProfile = intent?.getStringExtra(PROFILE_ID) ?: store.current.id
+        targetProfile = store.profiles.firstOrNull { it.id == requestedProfile && it.region == dev.fluentmai.android.core.model.Region.CN }
+            ?: run { stopSelf(startId); return START_NOT_STICKY }
         taskId = if (retry) previous.id else System.nanoTime()
         executionId = System.nanoTime()
         val diagnosticMode = if (cookie) DiagnosticImportMode.MANUAL_COOKIE else DiagnosticImportMode.WECHAT_OAUTH
         diagnosticCollector = ImportDiagnosticCollector(diagnosticMode)
         diagnosticStore.begin(executionId, diagnosticMode)
-        ImportTaskStore.state.value = ImportTaskState(id = taskId, phase = ImportTaskPhase.Waiting,
+        ImportTaskStore.state.value = ImportTaskState(id = taskId, profileId = targetProfile.id, phase = ImportTaskPhase.Waiting,
             executionId = executionId, handoffRequestId = handoffRequestId, quickAuth = intent?.getBooleanExtra(QUICK_AUTH, false) == true,
             authAttempt = if (cookie) 0 else if (retry) previous.authAttempt + 1 else 1,
             progress = ImportProgress(ImportStage.Preparing, if (cookie) "准备导入" else "等待微信授权，请在微信打开授权链接"))
@@ -186,7 +191,7 @@ open class ImportForegroundService : Service() {
     }
 
     protected open suspend fun executeImport(input: String, cookie: Boolean, progress: (ImportProgress) -> Unit): dev.fluentmai.android.core.importer.RealWahlapImportResult =
-        WahlapImportRunner(applicationContext, diagnosticCollector).use { runner ->
+        WahlapImportRunner(applicationContext, diagnosticCollector, targetProfile).use { runner ->
             if (cookie) {
                 stopCapture()
                 runner.runCookieImport(input, progress)
@@ -297,6 +302,9 @@ open class ImportForegroundService : Service() {
     }
 
     companion object {
+        private const val PROFILE_ID = "profile_id"
+        private fun scopedIntent(context: Context) = Intent(context, ImportForegroundService::class.java)
+            .putExtra(PROFILE_ID, ProfileStore(context).current.id)
         const val OPEN_IMPORT = "open_import"
         private const val CHANNEL = IMPORT_NOTIFICATION_CHANNEL
         private const val NOTIFICATION_ID = 8290
@@ -311,7 +319,7 @@ open class ImportForegroundService : Service() {
         private const val HANDOFF_REQUEST = "handoff_request_id"
         private const val QUICK_AUTH = "quick_auth"
         internal fun startHandoff(context: Context, requestId: Long, retry: ImportTaskState?, quick: Boolean) {
-            context.startForegroundService(Intent(context, ImportForegroundService::class.java)
+            context.startForegroundService(scopedIntent(context)
                 .setAction(if (retry == null) WAIT else RETRY_AUTH)
                 .putExtra(HANDOFF_REQUEST, requestId).putExtra(QUICK_AUTH, quick).apply {
                     if (retry != null) {
@@ -321,7 +329,7 @@ open class ImportForegroundService : Service() {
                 })
         }
         fun start(context: Context, cookie: String? = null) {
-            context.startForegroundService(Intent(context, ImportForegroundService::class.java)
+            context.startForegroundService(scopedIntent(context)
                 .setAction(if (cookie == null) WAIT else COOKIE).apply { if (cookie != null) putExtra(INPUT, cookie) })
         }
         fun cancelWaiting(context: Context) {
@@ -332,7 +340,7 @@ open class ImportForegroundService : Service() {
         }
         internal fun retryAuthorization(context: Context, state: ImportTaskState) {
             if (state.phase != ImportTaskPhase.AuthRetryAvailable) return
-            context.startForegroundService(Intent(context, ImportForegroundService::class.java)
+            context.startForegroundService(scopedIntent(context)
                 .setAction(RETRY_AUTH).putExtra(TASK_ID, state.id).putExtra(ATTEMPT_NUMBER, state.authAttempt)
                 .putExtra(CAPTURE_EXECUTION, state.executionId))
         }

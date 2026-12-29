@@ -35,8 +35,8 @@ internal class B50PosterRenderer {
         canvas.scale(contentScale, contentScale)
         text("BEST 50", 62f, 101f, 72f, headingColor, bold = true)
         header(best, profile, options, collectionHeight)
-        section("旧版本Best35", best.oldBest, 480f + headerExtra, 504f + headerExtra, 35, Color.rgb(45, 173, 199))
-        section("当前版本Best15", best.newBest, 1935f + headerExtra, 1960f + headerExtra, 15, Color.rgb(158, 116, 218))
+        section("旧谱 Best35", best.oldBest, 480f + headerExtra, 504f + headerExtra, 35, Color.rgb(45, 173, 199))
+        section("新谱 Best15", best.newBest, 1935f + headerExtra, 1960f + headerExtra, 15, Color.rgb(158, 116, 218))
         return output
     }
 

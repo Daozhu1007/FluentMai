@@ -14,6 +14,7 @@ data class SingleSongRatingCalculation(
 fun calculateSingleSongRating(
     levelValue: Double,
     achievement: Double,
+    comboFlag: String? = null,
 ): SingleSongRatingCalculation {
     require(levelValue.isFinite() && levelValue in 0.1..20.0) {
         "谱面定数必须在 0.1 到 20.0 之间"
@@ -28,7 +29,7 @@ fun calculateSingleSongRating(
         achievement = achievement,
         cappedAchievement = cappedAchievement,
         coefficient = coefficient,
-        rating = calculateDxRating(levelValue, achievement),
+        rating = calculateDxRating(levelValue, achievement, comboFlag),
         rank = AchievementRank.fromAchievement(achievement),
     )
 }

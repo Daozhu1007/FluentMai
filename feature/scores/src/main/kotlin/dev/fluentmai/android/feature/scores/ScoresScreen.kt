@@ -32,6 +32,12 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.*
+import androidx.compose.material3.*
+import androidx.compose.foundation.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import dev.fluentmai.android.core.model.Region
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Refresh
@@ -98,9 +104,7 @@ import dev.fluentmai.android.core.model.MaimaiRatedScore
 import dev.fluentmai.android.core.model.ScoreRecord
 import dev.fluentmai.android.core.model.SongAliasCatalog
 import dev.fluentmai.android.core.model.SongType
-import dev.fluentmai.android.core.model.buildMaimaiBestSet
-import dev.fluentmai.android.core.model.calculateDxRating
-import dev.fluentmai.android.core.model.matchChartsForScores
+import dev.fluentmai.android.core.model.buildPlayerBestSet
 import dev.fluentmai.android.core.model.maimaiVersionNameFor
 import dev.fluentmai.android.core.model.resolveCurrentMaimaiVersion
 import java.text.Normalizer
@@ -110,86 +114,6 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.launch
 
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-fun ScoresScreen(
-    scores: List<ScoreRecord>,
-    charts: List<ChartRecord>,
-    majorVersions: List<MaimaiMajorVersion>,
-    onOpenPlayedCharts: () -> Unit = {},
-    onOpenPlates: () -> Unit = {},
-    onOpenRecommendations: () -> Unit = {},
-    onOpenB50Poster: (() -> Unit)? = null,
-    onChartSelected: (ChartIdentity) -> Unit = {},
-    scrollToTopRequestId: Int = 0,
-    modifier: Modifier = Modifier,
-) {
-    val enrichedScores = remember(scores, charts) { enrichScores(scores, charts) }
-    val currentVersion = remember(majorVersions, charts) {
-        resolveCurrentMaimaiVersion(majorVersions, charts)
-    }
-    val bestSet = remember(enrichedScores, currentVersion) {
-        buildMaimaiBestSet(enrichedScores, currentVersion)
-    }
-    val gridState = rememberLazyGridState()
-    val scope = rememberCoroutineScope()
-    var handledScrollToTopRequestId by remember { mutableStateOf(scrollToTopRequestId) }
-    LaunchedEffect(scrollToTopRequestId) {
-        if (scrollToTopRequestId != handledScrollToTopRequestId) {
-            handledScrollToTopRequestId = scrollToTopRequestId
-            gridState.animateScrollToItem(0)
-        }
-    }
-
-    LazyVerticalGrid(
-        modifier = modifier.fillMaxSize(),
-        state = gridState,
-        columns = GridCells.Adaptive(320.dp),
-        contentPadding = PaddingValues(16.dp),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        item(span = { GridItemSpan(maxLineSpan) }) {
-            ScoreSummaryHeader(
-                bestRating = bestSet.rating,
-            )
-        }
-        item(span = { GridItemSpan(maxLineSpan) }) {
-            HomeActions(
-                oldBestCount = bestSet.oldBest.size,
-                newBestCount = bestSet.newBest.size,
-                onJumpToOldBest = { scope.launch { gridState.animateScrollToItem(HOME_OLD_BEST_HEADER_INDEX) } },
-                onJumpToNewBest = {
-                    scope.launch { gridState.animateScrollToItem(HOME_NEW_BEST_HEADER_BASE_INDEX + bestSet.oldBest.size) }
-                },
-                onOpenPlayedCharts = onOpenPlayedCharts,
-                onOpenPlates = onOpenPlates,
-                onOpenRecommendations = onOpenRecommendations,
-                onOpenB50Poster = onOpenB50Poster,
-            )
-        }
-
-        if (scores.isEmpty()) {
-            item(span = { GridItemSpan(maxLineSpan) }) {
-                EmptyState(text = "还没有导入成绩")
-            }
-        } else {
-            item(span = { GridItemSpan(maxLineSpan) }) {
-                SectionTitle("旧版本 Best 35", bestSet.oldBest.size)
-            }
-            items(bestSet.oldBest, key = { "old-${it.score.id}" }) { item ->
-                ScoreCard(item = item, rank = bestSet.oldBest.indexOf(item) + 1, onChartSelected = onChartSelected)
-            }
-            item(span = { GridItemSpan(maxLineSpan) }) {
-                SectionTitle("当前版本 Best 15", bestSet.newBest.size)
-            }
-            items(bestSet.newBest, key = { "new-${it.score.id}" }) { item ->
-                ScoreCard(item = item, rank = bestSet.newBest.indexOf(item) + 1, onChartSelected = onChartSelected)
-            }
-        }
-    }
-}
-
 @Composable
 fun ChartQueryPrewarmer(
     charts: List<ChartRecord>,
@@ -198,7 +122,7 @@ fun ChartQueryPrewarmer(
     aliases: SongAliasCatalog = SongAliasCatalog.Empty,
     playedPresetActive: Boolean = false,
 ) {
-    val queryViewModel: ChartQueryViewModel = viewModel()
+    val queryViewModel: ChartQueryViewModel = viewModel(key = "ChartQueryViewModel-" + LocalProfile.current.id)
     val currentVersion = remember(majorVersions, charts) {
         resolveCurrentMaimaiVersion(majorVersions, charts)?.majorVersion?.id ?: 0
     }
@@ -210,6 +134,7 @@ fun ChartQueryPrewarmer(
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ChartQueryScreen(
     charts: List<ChartRecord>,
@@ -224,7 +149,7 @@ fun ChartQueryScreen(
     onChartSelected: (ChartIdentity) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
-    val queryViewModel: ChartQueryViewModel = viewModel()
+    val queryViewModel: ChartQueryViewModel = viewModel(key = "ChartQueryViewModel-" + LocalProfile.current.id)
     val uiState by queryViewModel.uiState.collectAsStateWithLifecycle()
     val valueScale = uiState.valueScale
     val filters = uiState.filters
@@ -264,30 +189,21 @@ fun ChartQueryScreen(
         onDispose { lifecycle.removeObserver(observer); savePosition() }
     }
 
-    LazyVerticalGrid(
-        modifier = modifier.fillMaxSize(),
-        state = gridState,
-        columns = GridCells.Adaptive(340.dp),
-        contentPadding = PaddingValues(16.dp),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        item(span = { GridItemSpan(maxLineSpan) }) {
-            ChartHeader(
-                onRefresh = onRefresh,
-            )
-        }
-        if (playedPresetActive) {
-            item(span = { GridItemSpan(maxLineSpan) }) {
-                PlayedPresetBanner(
-                    onReset = {
-                        queryViewModel.resetFilters()
-                        onDismissPlayedPreset()
-                    },
-                )
-            }
-        }
-        item(span = { GridItemSpan(maxLineSpan) }) {
+    var sheet by rememberSaveable { mutableStateOf(false) }
+    var stats by rememberSaveable { mutableStateOf(false) }
+    var songs by rememberSaveable { mutableStateOf(false) }
+    var expanded by rememberSaveable { mutableStateOf(false) }
+    val rows = remember(songs, uiState.result.items) {
+        if (songs) uiState.result.items.distinctBy { it.chart.songId } else uiState.result.items
+    }
+    val actions = LocalSongActions.current
+    val loading = charts.isNotEmpty() && (uiState.isIndexing || uiState.isFiltering)
+    val colors = MaterialTheme.colorScheme
+    if (sheet || stats) ModalBottomSheet(onDismissRequest = { sheet = false; stats = false },
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 18.dp).imePadding()) {
+            if (stats) ChartStatsSummary(uiState.result.stats, loading)
+            else {
             ChartFilters(
                 searchQuery = filters.searchQuery,
                 onSearchQueryChanged = queryViewModel::updateSearchQuery,
@@ -326,61 +242,75 @@ fun ChartQueryScreen(
                     if (playedPresetActive) onDismissPlayedPreset()
                 },
             )
-        }
-        item(span = { GridItemSpan(maxLineSpan) }) {
-            ChartStatsSummary(stats = uiState.result.stats, isFiltering = uiState.isIndexing || uiState.isFiltering)
-        }
-
-        if (charts.isEmpty() && !isLoading) {
-            item(span = { GridItemSpan(maxLineSpan) }) {
-                EmptyState(text = "还没有曲库数据")
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text("使用自定义缩略图", Modifier.weight(1f))
+                    Switch(expanded, { expanded = it })
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(actions.status, Modifier.weight(1f), style = MaterialTheme.typography.labelMedium)
+                    TextButton(onClick = onRefresh, enabled = !isLoading) {
+                        Text(if (isLoading) "刷新中…" else "刷新曲库")
+                    }
+                }
+                Button({ sheet = false }, Modifier.fillMaxWidth()) { Text("查看 " + rows.size + " 条结果") }
             }
-        } else if (uiState.result.items.isEmpty()) {
-            item(span = { GridItemSpan(maxLineSpan) }) {
-                EmptyState(
-                    text = if (isLoading || uiState.isIndexing || uiState.isFiltering) {
-                        "正在准备谱面结果"
-                    } else {
-                        "没有匹配的谱面"
-                    },
-                )
-            }
-        } else {
-            items(
-                uiState.result.items,
-                key = { "${it.chart.songId}-${it.chart.songType}-${it.chart.levelIndex}" },
-                contentType = { "chart" },
-            ) { item ->
-                ChartCard(
-                    chart = item.chart,
-                    valueScale = valueScale,
-                    score = item.score,
-                    favorite = ChartIdentity.from(item.chart).stableKey() in favorites,
-                    onFavorite = { favoriteStore.toggle(ChartIdentity.from(item.chart).stableKey()) },
-                    onClick = { onChartSelected(ChartIdentity.from(item.chart)) },
-                )
-            }
+            Spacer(Modifier.height(24.dp))
         }
     }
-}
-
-@Composable
-private fun PlayedPresetBanner(onReset: () -> Unit) {
-    OutlinedCard(modifier = Modifier.fillMaxWidth()) {
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
+    Column(modifier.fillMaxSize()) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            TextField(filters.searchQuery, queryViewModel::updateSearchQuery, Modifier.weight(1f), singleLine = true,
+                leadingIcon = { Icon(Icons.Filled.Search, null) },
+                placeholder = { Text("曲名、别名、ID、BPM 或谱师", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                trailingIcon = if (filters.searchQuery.isEmpty()) null else ({
+                    IconButton(onClick = { queryViewModel.updateSearchQuery("") }) { Icon(Icons.Filled.Clear, "清除搜索") }
+                }), shape = RoundedCornerShape(12.dp),
+                colors = TextFieldDefaults.colors(focusedIndicatorColor = Color.Transparent,
+                    unfocusedIndicatorColor = Color.Transparent, focusedContainerColor = colors.surfaceVariant,
+                    unfocusedContainerColor = colors.surfaceVariant))
+            IconButton(onClick = { sheet = true }) {
+                Icon(Icons.Filled.Tune, "筛选", tint = if (filters != ChartQueryFilters()) colors.primary else colors.onSurface)
+            }
+        }
+        Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp), verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+            JournalTab("谱面", !songs) { songs = false }
+            JournalTab("歌曲", songs) { songs = true }
+            Spacer(Modifier.weight(1f))
+            IconButton(onClick = queryViewModel::cycleFavoriteFilter) {
+                FavoriteIcon(filters.favorite == FavoriteFilter.Favorites, filters.favorite == FavoriteFilter.Unfavorites,
+                    filters.favorite.label, inactiveTint = colors.onSurfaceVariant)
+            }
+            TextButton(onClick = { stats = true }) {
+                Icon(Icons.Filled.BarChart, "分布统计", Modifier.size(18.dp))
+                Text("  " + rows.size)
+            }
+        }
+        if (playedPresetActive || filters.copy(searchQuery = "") != ChartQueryFilters()) {
+            TextButton(onClick = { queryViewModel.resetFilters(); onDismissPlayedPreset() },
+                modifier = Modifier.padding(start = 12.dp)) { Text(if (playedPresetActive) "已游玩  ×" else "清除筛选  ×") }
+        }
+        if (loading || (charts.isEmpty() && isLoading)) LinearProgressIndicator(Modifier.fillMaxWidth())
+        if (rows.isEmpty() && !loading && (!isLoading || charts.isNotEmpty())) {
+            EmptyState(if (charts.isEmpty()) "曲库未载入" else "未找到匹配结果")
+            TextButton(onClick = if (charts.isEmpty()) onRefresh else ({ queryViewModel.resetFilters(); onDismissPlayedPreset() }),
+                modifier = Modifier.align(Alignment.CenterHorizontally)) { Text(if (charts.isEmpty()) "重试" else "重置筛选") }
+        }
+        LazyVerticalGrid(
+            modifier = Modifier.weight(1f).fillMaxWidth(), state = gridState, columns = GridCells.Adaptive(355.dp),
+            contentPadding = PaddingValues(start = 18.dp, end = 8.dp, bottom = 16.dp),
+            horizontalArrangement = Arrangement.spacedBy(22.dp),
+            verticalArrangement = Arrangement.spacedBy(if (expanded) 10.dp else 0.dp),
         ) {
-            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text("首页临时视图 · 已游玩", fontWeight = FontWeight.SemiBold)
-                Text(
-                    "离开谱面后恢复之前的筛选条件。",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+            items(rows, key = { ChartIdentity.from(it.chart).stableKey() }, contentType = { "chart" }) { item ->
+                val id = ChartIdentity.from(item.chart)
+                if (!expanded || songs) JournalRow(item.chart, item.score, { onChartSelected(id) },
+                    showActions = !songs, favorite = id.stableKey() in favorites, song = songs)
+                else ChartCard(
+                    chart = item.chart, valueScale = valueScale, score = item.score, favorite = id.stableKey() in favorites,
+                    onFavorite = { favoriteStore.toggle(id.stableKey()) }, onClick = { onChartSelected(id) },
                 )
             }
-            TextButton(onClick = onReset) { Text("回到默认") }
         }
     }
 }
@@ -442,88 +372,6 @@ private fun ChartStatsCategory(title: String, values: List<Pair<String, Int>>) {
                 }
                 if (row.size == 1) Spacer(Modifier.weight(1f))
             }
-        }
-    }
-}
-
-@Composable
-private fun ScoreSummaryHeader(
-    bestRating: Int,
-) {
-    OutlinedCard(
-        colors = CardDefaults.outlinedCardColors(containerColor = MaterialTheme.colorScheme.surface),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(16.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
-            Text(text = "成绩", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-            RatingPlate(rating = bestRating)
-        }
-    }
-}
-
-@Composable
-private fun ChartHeader(
-    onRefresh: () -> Unit,
-) {
-    OutlinedCard(
-        colors = CardDefaults.outlinedCardColors(containerColor = MaterialTheme.colorScheme.surface),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(16.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
-            Text(text = "谱面查询", modifier = Modifier.weight(1f), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-            IconButton(onClick = onRefresh, modifier = Modifier.size(48.dp)) {
-                Icon(Icons.Filled.Refresh, contentDescription = "刷新曲库")
-            }
-        }
-    }
-}
-
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun HomeActions(
-    oldBestCount: Int,
-    newBestCount: Int,
-    onJumpToOldBest: () -> Unit,
-    onJumpToNewBest: () -> Unit,
-    onOpenPlayedCharts: () -> Unit,
-    onOpenPlates: () -> Unit,
-    onOpenRecommendations: () -> Unit,
-    onOpenB50Poster: (() -> Unit)?,
-) {
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text("B50 快速跳转", style = MaterialTheme.typography.labelLarge)
-        FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            FilterChip(
-                selected = false,
-                onClick = onJumpToOldBest,
-                label = { Text("旧版本 B35 · $oldBestCount 张") },
-            )
-            FilterChip(
-                selected = false,
-                onClick = onJumpToNewBest,
-                label = { Text("当前版本 B15 · $newBestCount 张") },
-            )
-        }
-        FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
-            TextButton(onClick = onOpenPlates) { Text("牌子进度") }
-            TextButton(onClick = onOpenRecommendations) { Text("推分建议") }
-            onOpenB50Poster?.let { open -> TextButton(onClick = open) { Text("B50 大图") } }
         }
     }
 }
@@ -590,11 +438,6 @@ private fun ChartFilters(
                 Text("重置")
             }
         }
-        SearchField(
-            value = searchQuery,
-            onValueChanged = onSearchQueryChanged,
-            label = "曲名 / 别名 / ID / BPM / 曲师 / 谱师",
-        )
         OutlinedTextField(
             value = levelQuery,
             onValueChange = onLevelQueryChanged,
@@ -625,7 +468,7 @@ private fun ChartFilters(
                 modifier = Modifier.weight(1f),
                 label = versionFilter.label,
                 active = versionFilter != ChartVersionFilter.All,
-                values = ChartVersionFilter.entries.map { it to it.label },
+                values = ChartVersionFilter.forRegion(LocalProfile.current.region).map { it to it.label },
                 onSelected = onVersionFilterChanged,
             )
         }
@@ -1040,142 +883,6 @@ private fun ChipRow(content: @Composable () -> Unit) {
 }
 
 @Composable
-private fun SearchField(
-    value: String,
-    onValueChanged: (String) -> Unit,
-    label: String,
-) {
-    OutlinedTextField(
-        value = value,
-        onValueChange = onValueChanged,
-        modifier = Modifier.fillMaxWidth(),
-        singleLine = true,
-        label = { Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-        leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
-        trailingIcon = {
-            if (value.isNotBlank()) {
-                IconButton(onClick = { onValueChanged("") }) {
-                    Icon(Icons.Filled.Clear, contentDescription = "清除搜索")
-                }
-            }
-        },
-    )
-}
-
-@Composable
-private fun SectionTitle(title: String, count: Int) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(top = 6.dp),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.Bottom,
-    ) {
-        Text(text = title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-        Text(text = "$count 张", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
-    }
-}
-
-@Composable
-private fun ScoreCard(
-    item: MaimaiRatedScore,
-    rank: Int,
-    onChartSelected: (ChartIdentity) -> Unit,
-) {
-    val difficultyColor = item.score.difficulty.accentColor()
-    val openDetail = {
-        item.chart?.let { onChartSelected(ChartIdentity.from(it)) }
-        Unit
-    }
-    ElevatedCard(
-        modifier = Modifier
-            .fillMaxWidth()
-            .chartCardOutline()
-            .clickable(enabled = item.chart != null, onClick = openDetail),
-        colors = chartCardColors(MaterialTheme.colorScheme.surface),
-        elevation = chartCardElevation(),
-    ) {
-        Column(
-            modifier = Modifier.padding(12.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            Row(
-                verticalAlignment = Alignment.Top,
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                JacketArt(
-                    songId = item.chart?.songId ?: item.score.songId,
-                    title = item.score.title,
-                    modifier = Modifier.size(86.dp),
-                )
-                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Row(
-                        verticalAlignment = Alignment.Top,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        RankLabel(rank = rank)
-                        CopyableText(
-                            text = item.score.title,
-                            copyLabel = "曲名",
-                            modifier = Modifier.weight(1f),
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                            onClick = openDetail,
-                        )
-                    }
-                    val scoreSubtitle = listOfNotNull(
-                        item.chart?.artist?.takeIf { it.isNotBlank() },
-                        item.chart?.displayVersionName()?.takeIf { it != "--" },
-                    ).joinToString(" · ").ifBlank { item.score.songType.displayName() }
-                    CopyableText(
-                        text = scoreSubtitle,
-                        copyText = item.chart?.artist?.takeIf { it.isNotBlank() },
-                        copyLabel = "曲师",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    DifficultyPill(
-                        text = "${item.score.difficulty.displayName()} ${item.score.level}",
-                        color = difficultyColor,
-                    )
-                }
-            }
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Column {
-                    Text(
-                        text = String.format(Locale.US, "%.4f%%", item.score.achievement),
-                        style = MaterialTheme.typography.headlineSmall,
-                        fontWeight = FontWeight.Bold,
-                    )
-                    Text(
-                        text = item.score.rankName(),
-                        style = MaterialTheme.typography.labelMedium,
-                        color = item.score.rankColor(),
-                        fontWeight = FontWeight.Bold,
-                    )
-                }
-                InfoStack(label = "定数", value = item.chart?.levelValue?.formatConst() ?: item.score.level)
-                InfoStack(label = "Rating", value = item.rating?.toString() ?: "--")
-                InfoStack(label = "PC", value = item.score.pcText())
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                item.score.fc?.takeIf { it.isNotBlank() }?.let { SmallTag(it.uppercase(), Color(0xFF2F9E44)) }
-                item.score.fs?.takeIf { it.isNotBlank() }?.let { SmallTag(it.uppercase(), Color(0xFF1C7ED6)) }
-                SmallTag(item.score.songType.displayName(), MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-        }
-    }
-}
-
-@Composable
 internal fun ChartCard(
     chart: ChartRecord,
     score: ScoreRecord?,
@@ -1214,6 +921,7 @@ internal fun ChartCard(
             ) {
                 JacketArt(
                     songId = chart.songId,
+                    artworkUrl = chart.artworkUrl,
                     title = chart.title,
                     modifier = Modifier.size(82.dp),
                 )
@@ -1293,6 +1001,7 @@ internal fun ChartCard(
 
 @Composable
 private fun JacketArt(
+    artworkUrl: String? = null,
     songId: Int?,
     title: String,
     modifier: Modifier = Modifier,
@@ -1307,7 +1016,7 @@ private fun JacketArt(
         if (songId != null) {
             val context = LocalContext.current
             val request = remember(context, songId) {
-                ImageRequest.Builder(context).data(jacketUrl(songId)).crossfade(false).build()
+                ImageRequest.Builder(context).data(artworkUrl ?: jacketUrl(songId)).crossfade(false).build()
             }
             AsyncImage(
                 model = request,
@@ -1383,113 +1092,6 @@ private fun DifficultyPill(text: String, color: Color) {
 }
 
 @Composable
-private fun InfoStack(label: String, value: String) {
-    Column(horizontalAlignment = Alignment.Start) {
-        Text(text = label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Text(text = value, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-    }
-}
-
-@Composable
-private fun RatingPlate(rating: Int) {
-    val palette = ratingFramePalette(rating)
-    val shape = RoundedCornerShape(8.dp)
-    Box(
-        modifier = Modifier
-            .clip(shape)
-            .background(Brush.horizontalGradient(palette.frameColors))
-            .padding(2.dp),
-    ) {
-        Row(
-            modifier = Modifier
-                .clip(RoundedCornerShape(6.dp))
-                .background(Color(0xFF121318))
-                .padding(3.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Box(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(5.dp))
-                    .background(Brush.verticalGradient(listOf(Color(0xFFFFFFFF), Color(0xFFBFEFFF), Color(0xFF2F8CFF))))
-                    .padding(horizontal = 6.dp, vertical = 4.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(
-                        text = "DX",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = Color(0xFFFFA726),
-                        fontWeight = FontWeight.Black,
-                    )
-                    Text(
-                        text = "RATING",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = Color(0xFF0B56A8),
-                        fontWeight = FontWeight.Black,
-                    )
-                }
-            }
-            Box(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(5.dp))
-                    .background(Brush.verticalGradient(listOf(Color(0xFF2B2D33), Color(0xFF050506))))
-                    .padding(horizontal = 10.dp, vertical = 5.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(
-                    text = rating.takeIf { it > 0 }?.toString() ?: "-----",
-                    style = MaterialTheme.typography.titleMedium,
-                    color = palette.textColor,
-                    fontWeight = FontWeight.Black,
-                    maxLines = 1,
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun RankLabel(rank: Int) {
-    Text(
-        text = "#$rank",
-        modifier = Modifier.padding(top = 3.dp),
-        style = MaterialTheme.typography.labelMedium,
-        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f),
-        fontWeight = FontWeight.Bold,
-        maxLines = 1,
-    )
-}
-
-private data class RatingFramePalette(
-    val frameColors: List<Color>,
-    val textColor: Color,
-)
-
-private fun ratingFramePalette(rating: Int): RatingFramePalette =
-    when {
-        rating >= 16000 -> RatingFramePalette(
-            frameColors = listOf(Color(0xFFFFD166), Color(0xFFFF7A59), Color(0xFF1DD3B0), Color(0xFF4CC9F0), Color(0xFFFFF7B8)),
-            textColor = Color(0xFFFFF3C4),
-        )
-        rating >= 15000 -> RatingFramePalette(
-            frameColors = listOf(Color(0xFFFF4D6D), Color(0xFFFFD166), Color(0xFF06D6A0), Color(0xFF4D96FF), Color(0xFFB15CFF), Color(0xFFFFFFFF)),
-            textColor = Color(0xFFFFFFFF),
-        )
-        rating >= 14000 -> RatingFramePalette(
-            frameColors = listOf(Color(0xFFFFFFFF), Color(0xFFF6E7A8), Color(0xFFC9A64C), Color(0xFFFFFFFF)),
-            textColor = Color(0xFFFFD84D),
-        )
-        rating >= 13000 -> RatingFramePalette(
-            frameColors = listOf(Color(0xFFD7B35C), Color(0xFFFFE8A3), Color(0xFFA06A22)),
-            textColor = Color(0xFFFFE8A3),
-        )
-        else -> RatingFramePalette(
-            frameColors = listOf(Color(0xFF64748B), Color(0xFFCBD5E1), Color(0xFF64748B)),
-            textColor = Color(0xFFE5E7EB),
-        )
-    }
-
-@Composable
 private fun SmallTag(text: String, color: Color) {
     Surface(
         color = color.copy(alpha = 0.12f),
@@ -1517,18 +1119,6 @@ private fun EmptyState(text: String) {
             modifier = Modifier.padding(20.dp),
             style = MaterialTheme.typography.bodyLarge,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-    }
-}
-
-private fun enrichScores(scores: List<ScoreRecord>, charts: List<ChartRecord>): List<MaimaiRatedScore> {
-    val chartMap = matchChartsForScores(charts, scores)
-    return scores.map { score ->
-        val chart = chartMap[score.id]
-        MaimaiRatedScore(
-            score = score,
-            chart = chart,
-            rating = chart?.levelValue?.let { calculateDxRating(it, score.achievement, score.fc) },
         )
     }
 }
@@ -1617,6 +1207,7 @@ internal fun normalizeSimplifiedSearchKey(value: String): String =
 internal fun normalizeSearchKey(value: String): String =
     Normalizer.normalize(value.trim(), Normalizer.Form.NFKC)
         .lowercase(Locale.ROOT)
+        .let { text -> if (text.none { it in 'ぁ'..'ゖ' }) text else text.map { if (it in 'ぁ'..'ゖ') it + 96 else it }.joinToString("") }
         .replace(Regex("[\\s._·・:：!！?？'\"“”‘’()（）\\[\\]【】/\\\\-]+"), "")
 
 private fun Char.isHanCharacter(): Boolean =
@@ -1634,7 +1225,5 @@ private fun simplifiedQuery(value: String): String {
 
 private const val MIN_CHART_CONSTANT = 1.0
 private const val MAX_CHART_CONSTANT = 15.0
-private const val HOME_OLD_BEST_HEADER_INDEX = 2
-private const val HOME_NEW_BEST_HEADER_BASE_INDEX = 3
 
 private fun Float.roundToTenth(): Double = (this * 10f).roundToInt() / 10.0

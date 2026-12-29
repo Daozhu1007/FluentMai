@@ -41,13 +41,8 @@ internal fun posterAssets(best: MaimaiBestSet, player: B50PlayerProfile?, option
     if (options.rank) player?.classRank?.let { put(B50Assets.rank(it), "友人对战等级") }
 }
 
-internal fun posterBestSet(scores: List<ScoreRecord>, charts: List<ChartRecord>, versions: List<MaimaiMajorVersion>): MaimaiBestSet {
-    val matched = matchChartsForScores(charts, scores)
-    return buildMaimaiBestSet(scores.map { score ->
-        val chart = matched[score.id]
-        MaimaiRatedScore(score, chart, chart?.levelValue?.let { calculateDxRating(it, score.achievement, score.fc) })
-    }, resolveCurrentMaimaiVersion(versions, charts))
-}
+internal fun posterBestSet(scores: List<ScoreRecord>, charts: List<ChartRecord>, versions: List<MaimaiMajorVersion>): MaimaiBestSet =
+    buildPlayerBestSet(scores, charts, versions)
 
 internal fun posterDxStars(dxScore: Int?, totalNotes: Int?): Int? {
     if (dxScore == null || totalNotes == null || totalNotes <= 0 || dxScore < 0) return null

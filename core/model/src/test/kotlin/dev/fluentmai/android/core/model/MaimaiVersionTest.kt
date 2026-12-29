@@ -61,7 +61,9 @@ class MaimaiVersionTest {
         assertEquals("舞萌DX 2027", current.majorVersion.name)
         assertEquals(MaimaiRatingBucket.CURRENT, chart(26000, null).ratingBucket(current))
         assertEquals(MaimaiRatingBucket.CURRENT, chart(26501, null).ratingBucket(current))
-        assertEquals(MaimaiRatingBucket.OLD, chart(25999, null).ratingBucket(current))
+        assertEquals(MaimaiRatingBucket.CURRENT, chart(25999, null).ratingBucket(current))
+        assertEquals(MaimaiRatingBucket.CURRENT, chart(25500, "舞萌DX 2026").ratingBucket(current))
+        assertEquals(MaimaiRatingBucket.OLD, chart(25499, null).ratingBucket(current))
         assertEquals(MaimaiRatingBucket.INELIGIBLE, chart(27000, null).ratingBucket(current))
         assertEquals(MaimaiRatingBucket.INELIGIBLE, chart(26600, "舞萌DX 2028").ratingBucket(current))
     }

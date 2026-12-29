@@ -28,6 +28,7 @@ android {
 }
 
 dependencies {
+    implementation("androidx.annotation:annotation-experimental:1.4.1")
     implementation(project(":core:model"))
     implementation(project(":core:importer"))
 
@@ -37,7 +38,7 @@ dependencies {
     ksp("androidx.room:room-compiler:2.6.1")
 
     testImplementation("junit:junit:4.13.2")
-    testImplementation("org.robolectric:robolectric:4.13")
+    testImplementation("org.robolectric:robolectric:4.14.1")
     testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.9.0")
 }
 
