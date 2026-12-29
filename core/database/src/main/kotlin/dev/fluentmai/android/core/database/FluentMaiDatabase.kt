@@ -34,8 +34,8 @@ abstract class FluentMaiDatabase : RoomDatabase() {
                 // Only rewrite unambiguous identities. All other rows keep their original key for review.
                 db.execSQL("""
                     UPDATE score_records SET id = 'cn:' || songId || ':' || songType || ':' || levelIndex
-                    WHERE songId > 0 AND (songId, songType, levelIndex) IN (
-                        SELECT songId, songType, levelIndex FROM score_records
+                    WHERE songId > 0 AND id IN (
+                        SELECT MIN(id) FROM score_records
                         GROUP BY songId, songType, levelIndex HAVING COUNT(*) = 1
                     )
                 """.trimIndent())

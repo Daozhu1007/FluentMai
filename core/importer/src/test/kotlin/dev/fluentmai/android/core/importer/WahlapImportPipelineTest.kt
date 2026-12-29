@@ -247,12 +247,12 @@ class WahlapImportPipelineTest {
 
         assertEquals(2, result.inserted)
         assertEquals(0, result.quarantined)
-        val destr0yerDx = persistence.scores.getValue(ScoreRecordIds.idFor("Destr0yer", 3, SongType.DX))
-        val oshamaDx = persistence.scores.getValue(ScoreRecordIds.idFor("Oshama Scramble!", 3, SongType.DX))
+        val destr0yerDx = persistence.scores.getValue("cn:1051:DX:3")
+        val oshamaDx = persistence.scores.getValue("cn:1052:DX:3")
         assertEquals(99.6112, destr0yerDx.achievement, 0.0001)
         assertEquals(98.9868, oshamaDx.achievement, 0.0001)
-        assertTrue(!persistence.scores.containsKey(ScoreRecordIds.idFor("Destr0yer", 3, SongType.STANDARD)))
-        assertTrue(!persistence.scores.containsKey(ScoreRecordIds.idFor("Oshama Scramble!", 3, SongType.STANDARD)))
+        assertTrue(!persistence.scores.containsKey("cn:1051:STANDARD:3"))
+        assertTrue(!persistence.scores.containsKey("cn:1052:STANDARD:3"))
     }
 
     @Test

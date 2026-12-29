@@ -90,7 +90,7 @@ class ScoreRecordValidator {
                 songType = parsed.songType,
                 difficulty = difficulty!!,
                 level = level,
-                levelIndex = levelIndex,
+                levelIndex = requireNotNull(levelIndex),
                 achievement = achievement!!,
                 dxScore = parsed.dxScore,
                 fc = parsed.fc?.trim()?.takeIf { it.isNotBlank() },
