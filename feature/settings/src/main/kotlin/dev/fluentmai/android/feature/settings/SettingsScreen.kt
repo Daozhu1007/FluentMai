@@ -19,7 +19,6 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.OutlinedCard
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -54,6 +53,7 @@ fun SettingsScreen(
     onEditThumbnail: () -> Unit = {},
     onEditDetails: () -> Unit = {},
     onResetSettings: () -> Unit = {},
+    showChinaOptions: Boolean = true,
     importBatteryStatus: String = "无法读取电池优化状态",
     onOpenImportBatterySettings: () -> Unit = {},
     importBatterySettingsEnabled: Boolean = true,
@@ -91,9 +91,9 @@ fun SettingsScreen(
         item {
             AppearanceSection(themeMode, onThemeModeChanged)
         }
-        item {
-            OutlinedCard(Modifier.fillMaxWidth(), shape = RoundedCornerShape(8.dp),
-                colors = CardDefaults.outlinedCardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+        if (showChinaOptions) item {
+            androidx.compose.material3.Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text("后台导入保护", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                     Text(importBatteryStatus, style = MaterialTheme.typography.bodyMedium)
@@ -106,8 +106,8 @@ fun SettingsScreen(
             }
         }
         item {
-            OutlinedCard(Modifier.fillMaxWidth(), shape = RoundedCornerShape(8.dp),
-                colors = CardDefaults.outlinedCardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+            androidx.compose.material3.Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text("自定义组件", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
                     listOf("谱面缩略框" to onEditThumbnail, "谱面详情页" to onEditDetails).forEach { (label, edit) ->
@@ -119,21 +119,21 @@ fun SettingsScreen(
                 }
             }
         }
-        item {
-            OutlinedCard(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(8.dp),
-                colors = CardDefaults.outlinedCardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+        if (showChinaOptions) item {
+            androidx.compose.material3.Card(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
                 Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
                     horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
                     val label = if (efficientPc) "效率优先" else "全部爬取"
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text("PC数爬取规则", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+                        Text("国服游玩次数同步", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
                         Text(label, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                     }
                     SettingsToggle(efficientPc, onEfficientPcChanged, label)
                 }
             }
         }
-        item {
+        if (showChinaOptions) item {
             DiagnosticSection(
                 quarantineCount = quarantineCount,
                 records = records,
@@ -156,10 +156,10 @@ private fun DiagnosticSection(
     showQuarantine: Boolean,
     onToggleQuarantine: () -> Unit,
 ) {
-    OutlinedCard(
+    androidx.compose.material3.Card(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(8.dp),
-        colors = CardDefaults.outlinedCardColors(containerColor = MaterialTheme.colorScheme.surface),
+        shape = RoundedCornerShape(14.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
     ) {
         Column(
             modifier = Modifier.padding(16.dp),
@@ -236,10 +236,10 @@ private fun QuarantineRow(record: QuarantineRecord) {
 
 @Composable
 private fun AboutSection(appVersion: String) {
-    OutlinedCard(
+    androidx.compose.material3.Card(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(8.dp),
-        colors = CardDefaults.outlinedCardColors(containerColor = MaterialTheme.colorScheme.surface),
+        shape = RoundedCornerShape(14.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
     ) {
         Column(
             modifier = Modifier.padding(16.dp),

@@ -8,7 +8,8 @@ import org.junit.Test
 class PersistenceBoundaryContractTest {
     @Test
     fun appKeepsSensitivePersistenceInsideDedicatedBoundaries() {
-        val activity = source("app/src/main/kotlin/dev/fluentmai/android/MainActivity.kt")
+        val activity = source("app/src/main/kotlin/dev/fluentmai/android/MainActivity.kt") +
+            source("app/src/main/kotlin/dev/fluentmai/android/AppShell.kt")
         val tokenStore = source("app/src/main/kotlin/dev/fluentmai/android/UploadTokenStore.kt")
         val authClient = source("app/src/main/kotlin/dev/fluentmai/android/WahlapHttpScorePageClient.kt")
         val cookieClient = source("app/src/main/kotlin/dev/fluentmai/android/WahlapManualCookieScorePageClient.kt")

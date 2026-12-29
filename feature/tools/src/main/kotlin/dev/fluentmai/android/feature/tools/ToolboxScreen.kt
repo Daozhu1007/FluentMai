@@ -96,6 +96,7 @@ fun ToolboxScreen(
     onOpenSettings: () -> Unit,
     scrollToTopRequestId: Int = 0,
     modifier: Modifier = Modifier,
+    showChinaOptions: Boolean = true,
     kaleidScopeRepository: KaleidScopeRepository = ReviewedKaleidScopeRepository,
     playRecords: List<dev.fluentmai.android.core.model.PlayRecord> = emptyList(),
 ) {
@@ -129,7 +130,7 @@ fun ToolboxScreen(
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text("工具箱", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
                     Text(
-                        "实用计算与本地 Rating 时间轴",
+                        "计算 · 趋势 · 设置",
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
@@ -143,7 +144,7 @@ fun ToolboxScreen(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
-                ToolSection.entries.forEach { item ->
+                ToolSection.entries.filter { showChinaOptions || it != ToolSection.KALEID }.forEach { item ->
                     FilterChip(
                         selected = section == item,
                         onClick = { sectionName = item.name },
@@ -162,7 +163,7 @@ fun ToolboxScreen(
                 ToolSection.ACHIEVEMENT -> AchievementCalculator(charts)
                 ToolSection.KALEID -> KaleidScopeStatus(kaleidScopeRepository.currentCatalog())
                 ToolSection.TREND -> Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                    PlayActivityHeatmap(playRecords)
+                    if (showChinaOptions) PlayActivityHeatmap(playRecords)
                     RatingTrend(
                     history = ratingHistory,
                     onAdd = onAddManualRating,
@@ -179,7 +180,7 @@ fun ToolboxScreen(
 @Composable
 private fun TheoreticalRatingCard(best: dev.fluentmai.android.core.model.MaimaiBestSet) {
     var expanded by rememberSaveable { mutableStateOf(false) }
-    ToolCard("当前版本理论Rating", "") {
+    ToolCard("理论 Rating", "") {
         Text(if (best.all.isEmpty()) "曲库尚未就绪" else best.rating.toString(),
             style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Bold)
         Text("Best35 ${best.oldBest.sumOf { it.rating ?: 0 }} + Best15 ${best.newBest.sumOf { it.rating ?: 0 }}")
@@ -684,7 +685,7 @@ private fun RatingTrend(
             .sortedBy { it.recordedAtEpochMillis }
     }
 
-    ToolCard("Rating Trend", "只绘制真实本地记录；不会根据现有分数反推或伪造过去时间点。") {
+    ToolCard("Rating 趋势", "导入自动记录，也可以补记历史分数。") {
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -779,10 +780,10 @@ private fun RatingTrendChart(entries: List<RatingHistoryEntry>) {
     val maxRating = sorted.maxOf { it.rating }
     val minTime = sorted.first().recordedAtEpochMillis
     val maxTime = sorted.last().recordedAtEpochMillis
-    OutlinedCard(
+    Surface(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(8.dp),
-        colors = CardDefaults.outlinedCardColors(containerColor = MaterialTheme.colorScheme.surface),
+        shape = RoundedCornerShape(14.dp),
+        color = MaterialTheme.colorScheme.surface,
     ) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
@@ -830,10 +831,10 @@ private fun RatingHistoryRow(
     onEdit: () -> Unit,
     onDelete: () -> Unit,
 ) {
-    OutlinedCard(
+    Surface(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(8.dp),
-        colors = CardDefaults.outlinedCardColors(containerColor = MaterialTheme.colorScheme.surface),
+        shape = RoundedCornerShape(14.dp),
+        color = MaterialTheme.colorScheme.surface,
     ) {
         Row(
             modifier = Modifier
@@ -932,10 +933,10 @@ private fun ToolCard(
     subtitle: String,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    OutlinedCard(
+    Surface(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(8.dp),
-        colors = CardDefaults.outlinedCardColors(containerColor = MaterialTheme.colorScheme.surface),
+        shape = RoundedCornerShape(14.dp),
+        color = MaterialTheme.colorScheme.surface,
     ) {
         Column(
             modifier = Modifier.padding(16.dp),

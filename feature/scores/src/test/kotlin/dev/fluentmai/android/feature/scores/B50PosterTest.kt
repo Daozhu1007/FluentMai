@@ -40,6 +40,7 @@ class B50PosterTest {
                 },
                 chartVersionName = null,
                 levelValue = 13.5,
+                fittedConstant = 13.5,
             )
         }
         val previous = charts.take(50).map { score(it).copy(fc = "fc", achievement = 100.6217) }
@@ -62,8 +63,8 @@ class B50PosterTest {
         assertEquals(home, posterBestSet(scores, charts, versions))
         val records = buildPlayerRecordCatalog(charts, scores).records
         val recommendations = buildRatingRecommendations(records, home.currentVersion)
-        assertEquals(home.rating, recommendations.currentTotalRating)
-        assertEquals(303, recommendations.currentBestCutoff)
+        assertEquals(home.all.size, recommendations.bestSetSize)
+        assertEquals(303, recommendations.bucketCutoffRating)
     }
 
     @Test fun ratingFrameChangesAtGameThresholds() {

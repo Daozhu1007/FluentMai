@@ -11,6 +11,10 @@ import java.nio.file.StandardCopyOption
 import java.time.Instant
 import javax.net.ssl.HttpsURLConnection
 
+internal class RegionalCatalogModel(application: android.app.Application) : androidx.lifecycle.AndroidViewModel(application) {
+    val store = RegionalCatalogStore(application)
+}
+
 /** Shared metadata only. Never pass a player identifier, session or upload token to the catalog. */
 internal class RegionalCatalogStore(context: Context) {
     private val app = context.applicationContext

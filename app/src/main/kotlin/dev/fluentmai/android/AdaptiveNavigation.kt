@@ -23,6 +23,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.tooling.preview.Preview
 
+internal val primaryTabs = AppTab.entries.filterNot { it == AppTab.Import }
+
 internal const val NAVIGATION_RAIL_MIN_WIDTH_DP = 600f
 
 internal fun usesNavigationRail(widthDp: Float): Boolean =
@@ -43,6 +45,7 @@ internal fun AdaptiveNavigationScaffold(
     onTabSelected: (AppTab) -> Unit,
     onSelectedTabReselected: () -> Unit = {},
     modifier: Modifier = Modifier,
+    topBar: @Composable () -> Unit = {},
     content: @Composable (PaddingValues) -> Unit,
 ) {
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
@@ -50,7 +53,7 @@ internal fun AdaptiveNavigationScaffold(
         Row(modifier = Modifier.fillMaxSize()) {
             if (useNavigationRail) {
                 NavigationRail {
-                    AppTab.entries.forEach { tab ->
+                    primaryTabs.forEach { tab ->
                         NavigationRailItem(
                             selected = selectedTab == tab,
                             onClick = {
@@ -64,10 +67,11 @@ internal fun AdaptiveNavigationScaffold(
             }
             Scaffold(
                 modifier = Modifier.weight(1f),
+                topBar = topBar,
                 bottomBar = {
                     if (!useNavigationRail) {
                         NavigationBar {
-                            AppTab.entries.forEach { tab ->
+                            primaryTabs.forEach { tab ->
                                 NavigationBarItem(
                                     selected = selectedTab == tab,
                                     onClick = {
