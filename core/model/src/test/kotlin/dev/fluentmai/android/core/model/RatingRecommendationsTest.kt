@@ -124,6 +124,18 @@ class RatingRecommendationsTest {
     }
 
     @Test
+    fun targetSearchRetainsExistingApBonusInBothRatings() {
+        val original = record(1, 13.5, 13.5, achievement = 100.5, chartVersion = 25_506)
+        val ap = original.copy(score = requireNotNull(original.score).copy(fc = "ap"))
+        val current = resolveCurrentMaimaiVersion(listOf(MaimaiMajorVersion(26000, "舞萌DX 2027")), emptyList())
+        val filters = RatingRecommendationFilters(bucket = RatingRecommendationBucket.CURRENT)
+        val result = buildRatingRecommendations(listOf(ap), current, filters)
+        assertEquals(304, result.bucketCutoffRating)
+        assertEquals(307, result.fittedRatingLimit)
+        assertEquals(303, buildRatingRecommendations(listOf(original), current, filters).bucketCutoffRating)
+    }
+
+    @Test
     fun unavailableInputsDoNotProduceInventedBaselines() {
         val noFit = record(1, 12.0, null, achievement = 100.5)
         assertEquals(

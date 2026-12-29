@@ -174,14 +174,20 @@ val knownMaimaiVersions: List<MaimaiVersionReference> = listOf(
         25000,
         "舞萌DX 2025",
         MaimaiGeneration.DELUXE,
-        relatedNames = listOf("PRiSM / PRiSM PLUS"),
+        relatedNames = listOf("PRiSM"),
         plate = MaimaiPlateVersion(listOf("鏡"), 25000, 25500),
     ),
     MaimaiVersionReference(
         25500,
         "舞萌DX 2026",
         MaimaiGeneration.DELUXE,
-        relatedNames = listOf("当前曲库批次"),
+        relatedNames = listOf("PRiSM PLUS"),
+    ),
+    MaimaiVersionReference(
+        26000,
+        "舞萌DX 2027",
+        MaimaiGeneration.DELUXE,
+        relatedNames = listOf("CiRCLE"),
     ),
 )
 

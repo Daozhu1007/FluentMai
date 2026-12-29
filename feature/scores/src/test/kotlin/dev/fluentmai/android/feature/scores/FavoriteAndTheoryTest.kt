@@ -21,7 +21,7 @@ class FavoriteAndTheoryTest {
         assertEquals(35, expected.oldBest.size)
         assertEquals(15, expected.newBest.size)
         assertEquals(expected.rating, theoreticalBestSet(charts + charts, versions).rating)
-        assertEquals(50 * calculateDxRating(14.9, 100.5), expected.rating)
+        assertEquals(50 * calculateDxRating(14.9, 100.5, "app"), expected.rating)
         val disabled = charts.map { it.copy(isDisabled = true) }
         assertEquals(0, theoreticalBestSet(disabled, versions).rating)
         assertEquals(0, theoreticalBestSet(emptyList(), versions).rating)
@@ -53,14 +53,14 @@ class FavoriteAndTheoryTest {
         assertTrue(best.oldBest.any { it.chart!!.songId == 1 })
         assertTrue(best.newBest.any { it.chart!!.songId == 41 })
         assertTrue(best.all.all { it.score.achievement == 101.0 && it.score.fc == "app" })
-        assertEquals((expectedOld + expectedNew).sumOf { calculateDxRating(it.levelValue!!, 101.0) }, best.rating)
+        assertEquals((expectedOld + expectedNew).sumOf { calculateDxRating(it.levelValue!!, 101.0, "app") }, best.rating)
         assertEquals(50, best.all.size)
     }
 
     @Test fun theoryIncludesWholeAnnualReleaseAcrossMinorUpdatesAndNextYear() {
         for ((launch, year) in listOf(25500 to 2026, 26000 to 2027)) {
             val charts = (1..60).map { id -> B50PosterTest.chart(id).copy(
-                chartVersion = if (id <= 40) launch - 1 else launch + (id % 3) * 100,
+                chartVersion = if (id <= 40) 25499 else launch + (id % 3) * 100,
                 chartVersionName = null,
             ) }
             val versions = listOf(MaimaiMajorVersion(launch, "舞萌DX $year"),
@@ -71,8 +71,8 @@ class FavoriteAndTheoryTest {
             assertEquals(15, theory.newBest.size)
             assertTrue(theory.newBest.any { it.chart!!.chartVersion == launch })
             assertTrue(theory.newBest.any { it.chart!!.chartVersion == launch + 200 })
-            assertTrue(theory.oldBest.all { it.chart!!.chartVersion < launch })
-            assertEquals(50 * calculateDxRating(14.9, 100.5), theory.rating)
+            assertTrue(theory.oldBest.all { it.chart!!.chartVersion < 25500 })
+            assertEquals(50 * calculateDxRating(14.9, 100.5, "app"), theory.rating)
         }
     }
 }

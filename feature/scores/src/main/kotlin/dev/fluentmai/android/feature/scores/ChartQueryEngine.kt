@@ -272,6 +272,7 @@ internal enum class ChartGenreFilter(val label: String) {
 
 internal enum class ChartVersionFilter(val label: String, private val versionId: Int? = null) {
     All("全部版本"),
+    Dx2027("舞萌DX 2027", 26000),
     Dx2026("舞萌DX 2026", 25500),
     Dx2025("舞萌DX 2025", 25000),
     Dx2024("舞萌DX 2024", 24000),

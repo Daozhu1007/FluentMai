@@ -98,9 +98,7 @@ import dev.fluentmai.android.core.model.MaimaiRatedScore
 import dev.fluentmai.android.core.model.ScoreRecord
 import dev.fluentmai.android.core.model.SongAliasCatalog
 import dev.fluentmai.android.core.model.SongType
-import dev.fluentmai.android.core.model.buildMaimaiBestSet
-import dev.fluentmai.android.core.model.calculateDxRating
-import dev.fluentmai.android.core.model.matchChartsForScores
+import dev.fluentmai.android.core.model.buildPlayerBestSet
 import dev.fluentmai.android.core.model.maimaiVersionNameFor
 import dev.fluentmai.android.core.model.resolveCurrentMaimaiVersion
 import java.text.Normalizer
@@ -124,12 +122,8 @@ fun ScoresScreen(
     scrollToTopRequestId: Int = 0,
     modifier: Modifier = Modifier,
 ) {
-    val enrichedScores = remember(scores, charts) { enrichScores(scores, charts) }
-    val currentVersion = remember(majorVersions, charts) {
-        resolveCurrentMaimaiVersion(majorVersions, charts)
-    }
-    val bestSet = remember(enrichedScores, currentVersion) {
-        buildMaimaiBestSet(enrichedScores, currentVersion)
+    val bestSet = remember(scores, charts, majorVersions) {
+        buildPlayerBestSet(scores, charts, majorVersions)
     }
     val gridState = rememberLazyGridState()
     val scope = rememberCoroutineScope()
@@ -175,13 +169,13 @@ fun ScoresScreen(
             }
         } else {
             item(span = { GridItemSpan(maxLineSpan) }) {
-                SectionTitle("旧版本 Best 35", bestSet.oldBest.size)
+                SectionTitle("旧谱 Best 35", bestSet.oldBest.size)
             }
             items(bestSet.oldBest, key = { "old-${it.score.id}" }) { item ->
                 ScoreCard(item = item, rank = bestSet.oldBest.indexOf(item) + 1, onChartSelected = onChartSelected)
             }
             item(span = { GridItemSpan(maxLineSpan) }) {
-                SectionTitle("当前版本 Best 15", bestSet.newBest.size)
+                SectionTitle("${bestSet.newBestLabel} Best 15", bestSet.newBest.size)
             }
             items(bestSet.newBest, key = { "new-${it.score.id}" }) { item ->
                 ScoreCard(item = item, rank = bestSet.newBest.indexOf(item) + 1, onChartSelected = onChartSelected)
@@ -509,12 +503,12 @@ private fun HomeActions(
             FilterChip(
                 selected = false,
                 onClick = onJumpToOldBest,
-                label = { Text("旧版本 B35 · $oldBestCount 张") },
+                label = { Text("旧谱 B35 · $oldBestCount 张") },
             )
             FilterChip(
                 selected = false,
                 onClick = onJumpToNewBest,
-                label = { Text("当前版本 B15 · $newBestCount 张") },
+                label = { Text("新谱 B15 · $newBestCount 张") },
             )
         }
         FlowRow(
@@ -1517,18 +1511,6 @@ private fun EmptyState(text: String) {
             modifier = Modifier.padding(20.dp),
             style = MaterialTheme.typography.bodyLarge,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-    }
-}
-
-private fun enrichScores(scores: List<ScoreRecord>, charts: List<ChartRecord>): List<MaimaiRatedScore> {
-    val chartMap = matchChartsForScores(charts, scores)
-    return scores.map { score ->
-        val chart = chartMap[score.id]
-        MaimaiRatedScore(
-            score = score,
-            chart = chart,
-            rating = chart?.levelValue?.let { calculateDxRating(it, score.achievement, score.fc) },
         )
     }
 }

@@ -20,7 +20,13 @@ data class MaimaiBestSet(
 ) {
     val all: List<MaimaiRatedScore> = oldBest + newBest
     val rating: Int = all.sumOf { it.rating ?: 0 }
+    val newBestLabel: String
+        get() = if (currentVersion?.majorVersion?.id == 26000) "2026–2027" else "新谱"
 }
+
+// DX 2027 retains the 2026 charts in B15. Keep the operating version
+// unchanged for chart search, availability and the upper release boundary.
+private fun best15Start(launch: Int): Int = if (launch == 26000) 25500 else launch
 
 fun ChartRecord?.ratingBucket(currentVersion: MaimaiCurrentVersion?): MaimaiRatingBucket {
     val currentVersionId = currentVersion?.majorVersion?.id ?: return MaimaiRatingBucket.INELIGIBLE
@@ -32,7 +38,7 @@ fun ChartRecord?.ratingBucket(currentVersion: MaimaiCurrentVersion?): MaimaiRati
         val chartYear = maimaiAnnualVersionYear(this.chartVersionName)
         if (chartYear != null && currentYear != null && chartYear > currentYear) return MaimaiRatingBucket.INELIGIBLE
         return when {
-            version < currentVersionId -> MaimaiRatingBucket.OLD
+            version < best15Start(currentVersionId) -> MaimaiRatingBucket.OLD
             version < end -> MaimaiRatingBucket.CURRENT
             else -> MaimaiRatingBucket.INELIGIBLE
         }
@@ -40,10 +46,22 @@ fun ChartRecord?.ratingBucket(currentVersion: MaimaiCurrentVersion?): MaimaiRati
     val currentMajorVersionId = maimaiVersionReferenceFor(currentVersionId)?.versionId ?: currentVersionId
     val chartMajorVersionId = maimaiVersionReferenceFor(version)?.versionId ?: version
     return when {
-        chartMajorVersionId == currentMajorVersionId -> MaimaiRatingBucket.CURRENT
+        chartMajorVersionId in best15Start(currentMajorVersionId)..currentMajorVersionId -> MaimaiRatingBucket.CURRENT
         chartMajorVersionId < currentMajorVersionId -> MaimaiRatingBucket.OLD
         else -> MaimaiRatingBucket.INELIGIBLE
     }
+}
+
+fun buildPlayerBestSet(
+    scores: List<ScoreRecord>,
+    charts: List<ChartRecord>,
+    versions: List<MaimaiMajorVersion>,
+): MaimaiBestSet {
+    val current = resolveCurrentMaimaiVersion(versions, charts)
+    val rated = buildPlayerRecordCatalog(charts, scores).records.mapNotNull { record ->
+        record.score?.let { MaimaiRatedScore(it, record.chart, record.rating) }
+    }
+    return buildMaimaiBestSet(rated, current)
 }
 
 fun buildMaimaiBestSet(

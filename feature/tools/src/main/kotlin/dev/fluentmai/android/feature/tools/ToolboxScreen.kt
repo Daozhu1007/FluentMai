@@ -188,8 +188,8 @@ private fun TheoreticalRatingCard(best: dev.fluentmai.android.core.model.MaimaiB
             Text(if (expanded) "收起理论 B50" else "展开理论 B50")
         }
         if (expanded) {
-            listOf("旧版本 Best35" to best.oldBest,
-                "${best.currentVersion?.majorVersion?.name ?: "当前大版本"} Best15" to best.newBest).forEach { (label, items) ->
+            listOf("旧谱 Best35" to best.oldBest,
+                "${best.newBestLabel} Best15" to best.newBest).forEach { (label, items) ->
                 HorizontalDivider()
                 Text("$label · ${items.size} 张", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
                 items.forEachIndexed { index, item ->
@@ -215,10 +215,11 @@ private fun TheoreticalRatingCard(best: dev.fluentmai.android.core.model.MaimaiB
 private fun RatingCalculator() {
     var constantText by rememberSaveable { mutableStateOf("") }
     var achievementText by rememberSaveable { mutableStateOf("") }
+    var allPerfect by rememberSaveable { mutableStateOf(false) }
     var result by remember { mutableStateOf<SingleSongRatingCalculation?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
 
-    ToolCard("单曲 Rating 计算", "公式输入只有谱面定数与达成率；达成率按 100.5% 封顶参与 Rating。") {
+    ToolCard("单曲 Rating 计算", "达成率按 100.5% 封顶，AP 和 AP+ 在取整后加 1 分。") {
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             DecimalField(
                 value = constantText,
@@ -233,13 +234,21 @@ private fun RatingCalculator() {
                 modifier = Modifier.weight(1f),
             )
         }
+        FilterChip(
+            selected = allPerfect,
+            onClick = {
+                allPerfect = !allPerfect
+                result = null
+            },
+            label = { Text("AP / AP+（+1）") },
+        )
         Button(
             onClick = {
                 result = null
                 error = runCatching {
                     val constant = constantText.toDoubleOrNull() ?: kotlin.error("请输入有效谱面定数")
                     val achievement = achievementText.toDoubleOrNull() ?: kotlin.error("请输入有效达成率")
-                    result = calculateSingleSongRating(constant, achievement)
+                    result = calculateSingleSongRating(constant, achievement, if (allPerfect) "ap" else null)
                 }.exceptionOrNull()?.message
             },
         ) { Text("计算") }
@@ -250,7 +259,7 @@ private fun RatingCalculator() {
                 Text("成绩等级 ${calculation.rank.displayName} · 系数 ${calculation.coefficient.format(1)}")
                 Text(
                     "floor(${calculation.levelValue.format(1)} × ${calculation.cappedAchievement.format(4)}% ÷ 100 × " +
-                        "${calculation.coefficient.format(1)})",
+                        "${calculation.coefficient.format(1)})" + if (allPerfect) " + 1" else "",
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 if (calculation.achievement > calculation.cappedAchievement) {
@@ -259,7 +268,7 @@ private fun RatingCalculator() {
             }
         }
         SourceNote(
-            "Rating 阶段系数与边界由 core:model 回归测试锁定；结果向下取整，FC/AP 不提供额外 Rating。",
+            "从舞萌 DX 2027 起，新旧谱面均可获得 AP 加分。FC 和 FC+ 不加分。",
         )
     }
 }

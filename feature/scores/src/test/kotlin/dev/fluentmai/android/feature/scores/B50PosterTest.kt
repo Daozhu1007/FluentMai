@@ -29,6 +29,43 @@ class B50PosterTest {
         assertEquals(2, few.all.size)
     }
 
+    @Test fun dx2027KeepsLastYearsScoresAndSharesTheSameFifteenSlots() {
+        val versions = listOf(MaimaiMajorVersion(25500, "舞萌DX 2026"), MaimaiMajorVersion(26000, "舞萌DX 2027"))
+        val charts = (1..51).map { id ->
+            chart(id).copy(
+                chartVersion = when (id) {
+                    in 1..35 -> 25006
+                    in 36..50 -> 25506
+                    else -> 26000
+                },
+                chartVersionName = null,
+                levelValue = 13.5,
+            )
+        }
+        val previous = charts.take(50).map { score(it).copy(fc = "fc", achievement = 100.6217) }
+        val before = buildPlayerBestSet(previous, charts, versions.take(1))
+        val after = buildPlayerBestSet(previous, charts, versions)
+        assertEquals(15150, before.rating)
+        assertEquals(before.all, after.all)
+        assertEquals(35, after.oldBest.size)
+        assertEquals(15, after.newBest.size)
+        assertEquals(26000, after.currentVersion?.majorVersion?.id)
+
+        // The AP bonus moves a lower-achievement chart above the B15 cutoff.
+        val scores = previous + score(charts.last()).copy(fc = "ap") + previous.first().copy(id = "duplicate")
+        val home = buildPlayerBestSet(scores, charts, versions)
+        assertEquals(15151, home.rating)
+        assertEquals(14, home.newBest.count { it.chart?.chartVersion == 25506 })
+        assertEquals(26000, home.newBest.first().chart?.chartVersion)
+        assertTrue(home.oldBest.all { it.chart?.chartVersion == 25006 })
+        assertEquals(35, home.oldBest.map { it.chart?.songId }.distinct().size)
+        assertEquals(home, posterBestSet(scores, charts, versions))
+        val records = buildPlayerRecordCatalog(charts, scores).records
+        val recommendations = buildRatingRecommendations(records, home.currentVersion)
+        assertEquals(home.rating, recommendations.currentTotalRating)
+        assertEquals(303, recommendations.currentBestCutoff)
+    }
+
     @Test fun ratingFrameChangesAtGameThresholds() {
         assertEquals("gold", posterRatingColor(14499))
         assertEquals("platinum", posterRatingColor(14500))

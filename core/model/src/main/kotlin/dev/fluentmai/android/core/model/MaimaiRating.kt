@@ -3,14 +3,14 @@ package dev.fluentmai.android.core.model
 import kotlin.math.floor
 import kotlin.math.min
 
-@Suppress("UNUSED_PARAMETER")
 fun calculateDxRating(
     levelValue: Double,
     achievement: Double,
     comboFlag: String? = null,
 ): Int {
     val cappedAchievement = min(achievement, MAX_RATING_ACHIEVEMENT)
-    return floor(levelValue * (cappedAchievement / 100.0) * dxRatingCoefficient(cappedAchievement)).toInt()
+    val base = floor(levelValue * (cappedAchievement / 100.0) * dxRatingCoefficient(cappedAchievement)).toInt()
+    return base + if (FullComboStatus.fromWireValue(comboFlag)?.satisfiesAllPerfect == true) 1 else 0
 }
 
 fun dxRatingCoefficient(achievement: Double): Double =

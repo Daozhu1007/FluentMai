@@ -70,13 +70,11 @@ import dev.fluentmai.android.core.model.ImportProgress
 import dev.fluentmai.android.core.model.ImportStage
 import dev.fluentmai.android.core.model.ImportPageState
 import dev.fluentmai.android.core.model.MaimaiMajorVersion
-import dev.fluentmai.android.core.model.MaimaiRatedScore
 import dev.fluentmai.android.core.model.QuarantineRecord
 import dev.fluentmai.android.core.model.RatingHistoryEntry
 import dev.fluentmai.android.core.model.ScoreRecord
 import dev.fluentmai.android.core.model.SongAliasCatalog
-import dev.fluentmai.android.core.model.buildMaimaiBestSet
-import dev.fluentmai.android.core.model.buildPlayerRecordCatalog
+import dev.fluentmai.android.core.model.buildPlayerBestSet
 import dev.fluentmai.android.core.model.resolveCurrentMaimaiVersion
 import dev.fluentmai.android.core.privacy.PrivacyRedactor
 import dev.fluentmai.android.core.upload.MaimaiScoreUploader
@@ -773,15 +771,7 @@ private fun FluentMaiApp(
         }
         if (scores.isEmpty() || chartRecords.isEmpty()) return@LaunchedEffect
         val rating = withContext(Dispatchers.Default) {
-            val currentVersion = resolveCurrentMaimaiVersion(chartMajorVersions, chartRecords)
-                ?: return@withContext null
-            val catalog = buildPlayerRecordCatalog(chartRecords, scores)
-            val ratedScores = catalog.records.mapNotNull { record ->
-                record.score?.let { score ->
-                    MaimaiRatedScore(score = score, chart = record.chart, rating = record.rating)
-                }
-            }
-            buildMaimaiBestSet(ratedScores, currentVersion).rating.takeIf { it > 0 }
+            buildPlayerBestSet(scores, chartRecords, chartMajorVersions).rating.takeIf { it > 0 }
         } ?: return@LaunchedEffect
         val inserted = withContext(Dispatchers.IO) {
             repository.recordAutomaticRating(

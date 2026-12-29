@@ -117,7 +117,8 @@ class MaimaiToolsTest {
         )
 
         assertEquals("輝", references.single { it.versionId == 19900 }.plate?.prefixes?.single())
-        assertEquals("当前曲库批次", references.single { it.versionId == 25500 }.relatedNames.single())
+        assertEquals("PRiSM PLUS", references.single { it.versionId == 25500 }.relatedNames.single())
+        assertEquals("舞萌DX 2027", maimaiVersionNameFor(26001))
         assertEquals("MiLK PLUS", references.single { it.versionId == 19500 }.officialName)
     }
 

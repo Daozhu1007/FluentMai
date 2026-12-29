@@ -1,5 +1,7 @@
 package dev.fluentmai.android
 
+import dev.fluentmai.android.core.importer.MaimaiSongCatalog
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -11,6 +13,21 @@ class SongCatalogRefreshGuardTest {
         majorVersionCount = 20,
         latestMajorVersion = 25_500,
     )
+
+    @Test
+    fun offlineUpgradePrefersNewerBundledReleaseButKeepsCurrentCache() {
+        fun snapshot(version: Int, source: SongCatalogSource): SongCatalogSnapshot {
+            val json = """{"songs":[],"versions":[{"version":$version,"title":"DX $version"}]}"""
+            return SongCatalogSnapshot(MaimaiSongCatalog.fromLxnsSongListJson(json), source, json.length)
+        }
+        val previous = snapshot(25500, SongCatalogSource.FileCache)
+        val bundled = snapshot(26000, SongCatalogSource.BundledFallback)
+        val current = snapshot(26000, SongCatalogSource.FileCache)
+        assertSame(bundled, preferredLocalCatalog(previous) { bundled })
+        assertSame(bundled, preferredLocalCatalog(null) { bundled })
+        assertSame(previous, preferredLocalCatalog(previous) { null })
+        assertSame(current, preferredLocalCatalog(current) { bundled })
+    }
 
     @Test
     fun acceptsCompleteCatalogGrowth() {
