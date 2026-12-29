@@ -103,7 +103,8 @@ class OfflineScores(private val catalog: RegionalCatalog, private val legacy: Ma
             val typeSignals = card.select(".music_kind_icon, .music_kind_icon img, img[src*=music_dx], img[src*=music_standard]")
                 .joinToString { it.attr("src") + " " + it.attr("alt") }
             val type = if (Regex("""(?:music_|icon_|\b)dx(?:\.|\b)""", RegexOption.IGNORE_CASE).containsMatchIn(typeSignals)) SongType.DX else SongType.STANDARD
-            val chart = catalog.resolve(title.text(), type, difficulty.levelIndex, card.selectFirst(".music_lv_block")?.text())
+            val maximumDx = blocks.firstOrNull { '/' in it }?.substringAfter('/')?.trim()?.replace(",", "")?.toIntOrNull()
+            val chart = catalog.resolve(title.text(), type, difficulty.levelIndex, card.selectFirst(".music_lv_block")?.text(), maximumDx)
             if (chart == null || value == null) { skipped++; continue }
             val flags = card.select("img[src*=music_icon_]").map { it.attr("src").substringAfterLast("music_icon_").substringBefore('.').lowercase() }
             val dx = blocks.firstOrNull { '/' in it }?.substringBefore('/')?.replace(",", "")?.trim()?.toIntOrNull()

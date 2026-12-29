@@ -53,6 +53,7 @@ class ScoreRecordValidator {
         val mappedDifficulty = levelIndex?.let(Difficulty::fromLevelIndex)
         val difficulty = parsed.difficulty ?: mappedDifficulty
 
+        if (parsed.ambiguousIdentity) reasons += "ambiguous_chart"
         if (title.isBlank()) reasons += "blank_title"
         if (level.isBlank()) reasons += "blank_level"
         if (achievement == null || achievement < 0.0 || achievement > 101.0 || !achievement.isFinite()) {

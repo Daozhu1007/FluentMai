@@ -7,6 +7,7 @@ data class VisitSnapshot(
     val rating: Int,
     val best: Set<String>,
     val scores: Map<String, VisitScore>,
+    val bestSet: MaimaiBestSet? = null,
 )
 
 fun ChartRecord.visitKey() = publicSheetId ?: ChartIdentity.from(this).stableKey()
@@ -14,12 +15,12 @@ fun ChartRecord.visitKey() = publicSheetId ?: ChartIdentity.from(this).stableKey
 fun visitSnapshot(
     scores: List<ScoreRecord>, charts: List<ChartRecord>, versions: List<MaimaiMajorVersion>, batchId: String?,
 ): VisitSnapshot {
-    val matched = buildPlayerRecordCatalog(charts, scores).records.mapNotNull { item ->
+    val matched = if (scores.isEmpty()) emptyList() else buildPlayerRecordCatalog(charts, scores).records.mapNotNull { item ->
         item.score?.let { MaimaiRatedScore(it, item.chart, item.rating) }
     }
     val best = buildMaimaiBestSet(matched, resolveCurrentMaimaiVersion(versions, charts))
     return VisitSnapshot(batchId, best.rating, best.all.mapTo(linkedSetOf()) { it.chart!!.visitKey() },
-        matched.associate { it.chart!!.visitKey() to VisitScore(it.score.achievement, it.score.dxScore, it.score.fc, it.score.fs) })
+        matched.associate { it.chart!!.visitKey() to VisitScore(it.score.achievement, it.score.dxScore, it.score.fc, it.score.fs) }, best)
 }
 
 data class VisitRecap(

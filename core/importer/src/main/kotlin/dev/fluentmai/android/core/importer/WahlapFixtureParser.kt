@@ -44,10 +44,18 @@ class WahlapFixtureParser(
             val fc = extractFc(card)
             val fs = extractFs(card)
             val outerHtml = card.outerHtml()
+            val resolved = title?.let(songIdResolver)
+            val options = if (resolved == null && title != null && levelIndex != null)
+                songCatalog.candidates(title, songType, levelIndex) else emptyList()
+            val maximumDx = if (options.size > 1) card.select(DX_SCORE_SELECTOR).text().substringAfter('/', "")
+                .trim().replace(",", "").toIntOrNull() else null
+            val unique = options.singleOrNull() ?: options.singleOrNull { it.level == pageLevel }
+                ?: maximumDx?.let { max -> options.singleOrNull { it.notes?.total?.times(3) == max } }
 
             ParsedScoreRecord(
                 title = title,
-                songId = title?.let(songIdResolver),
+                songId = resolved ?: unique?.songId,
+                ambiguousIdentity = options.size > 1 && unique == null,
                 songType = songType,
                 difficulty = difficulty,
                 level = level,

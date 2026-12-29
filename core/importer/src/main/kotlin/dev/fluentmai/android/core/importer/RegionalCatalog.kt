@@ -27,9 +27,10 @@ data class RegionalCatalog(
         }
     }
 
-    fun resolve(title: String, type: SongType, index: Int, level: String?): ChartRecord? {
+    fun resolve(title: String, type: SongType, index: Int, level: String?, maxDx: Int? = null): ChartRecord? {
         val possible = titles[key(title, type, index)].orEmpty()
         return possible.singleOrNull() ?: possible.singleOrNull { it.level == level }
+            ?: maxDx?.let { max -> possible.singleOrNull { it.notes?.total?.times(3) == max } }
     }
 
     fun chart(identity: ChartIdentity) = byIdentity[identity]

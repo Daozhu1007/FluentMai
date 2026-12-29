@@ -68,6 +68,20 @@ class RegionalImportTest {
         }
     }
 
+    @Test fun chineseLinksHaveTheSameLevelButDifferentMaxDx() {
+        val raw = javaClass.getResourceAsStream("/lxns_song_list_fallback.json")!!.bufferedReader().use { it.readText() }
+        val catalog = MaimaiSongCatalog.fromLxnsSongListJson(raw)
+        val parser = WahlapFixtureParser(catalog)
+        fun fixture(max: String) = """<form action="https://maimai.wahlap.com/maimai-mobile/record/musicDetail/">
+            <div class="music_lv_block">12</div><div class="music_name_block">Link</div>
+            <div class="music_score_block w_112 t_r f_l f_12">99.1000%</div>
+            <div class="music_score_block w_190 t_r f_l f_12">802 / $max</div></form>"""
+        val rows = parser.parse(fixture("924") + fixture("1,839") + fixture(""), Difficulty.MASTER)
+        assertEquals(listOf(131, 383, null), rows.map { it.songId })
+        assertTrue(rows.last().ambiguousIdentity)
+        assertTrue(ScoreRecordValidator().validate(rows.last()) is ValidationOutcome.Invalid)
+    }
+
     @Test fun damagedOrUnrelatedFilesFailClosed() {
         for (input in listOf("[", "{}", "[]", "https://maimaidx.jp", "<h1>error</h1>", "MIME-Version: 1.0")) {
             assertTrue(runCatching { reader.parse(input) }.isFailure)

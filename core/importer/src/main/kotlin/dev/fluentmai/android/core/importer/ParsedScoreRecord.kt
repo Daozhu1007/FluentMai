@@ -15,4 +15,5 @@ data class ParsedScoreRecord(
     val fc: String?,
     val fs: String?,
     val rawFingerprint: String,
+    val ambiguousIdentity: Boolean = false,
 )

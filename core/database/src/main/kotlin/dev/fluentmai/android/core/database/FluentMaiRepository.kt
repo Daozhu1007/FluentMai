@@ -25,6 +25,14 @@ class FluentMaiRepository(
         database.importBatchDao().insert(preview.batch.toEntity())
     }
 
+    suspend fun resolveLegacy(score: ScoreRecord, chart: dev.fluentmai.android.core.model.ChartRecord): Boolean {
+        require(chart.region == dev.fluentmai.android.core.model.Region.CN && chart.songId > 0 && score.songId == null)
+        require(score.title == chart.title && score.songType == chart.songType && score.levelIndex == chart.levelIndex)
+        val newId = "cn:" + chart.songId + ":" + chart.songType.name + ":" + chart.levelIndex
+        return database.scoreRecordDao().resolveLegacy(score.id, score.sourceBatchId, score.title, score.songType.name,
+            score.levelIndex, newId, chart.songId) == 1
+    }
+
     suspend fun scoreCount(): Int =
         database.scoreRecordDao().count()
 
