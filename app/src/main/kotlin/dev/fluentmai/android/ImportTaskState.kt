@@ -24,6 +24,7 @@ internal data class ImportTaskState(
     val authAttempt: Int = 0,
     val authenticated: Boolean = false,
     val failureCategory: ImportFailureCategory? = null,
+    val profileId: String = "default",
 ) {
     val busy: Boolean get() = phase == ImportTaskPhase.Waiting || phase == ImportTaskPhase.Running
     val flowState: ImportFlowState? get() = when (phase) {

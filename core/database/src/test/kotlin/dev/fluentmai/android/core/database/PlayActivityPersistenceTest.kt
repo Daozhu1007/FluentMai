@@ -42,7 +42,7 @@ class PlayActivityPersistenceTest {
                 old.version = 7
             }
             database = Room.databaseBuilder(context, FluentMaiDatabase::class.java, name)
-                .addMigrations(FluentMaiDatabase.MIGRATION_7_8).build()
+                .addMigrations(FluentMaiDatabase.MIGRATION_7_8, FluentMaiDatabase.MIGRATION_8_9).build()
             assertEquals("71", FluentMaiRepository(database).playCounts().single().displayText())
             assertFalse(database.playActivityDao().counts().single().isUpperBound)
         } finally { database.close(); context.deleteDatabase(name) }
@@ -80,10 +80,10 @@ class PlayActivityPersistenceTest {
                 old.version = 6
             }
             database = Room.databaseBuilder(context, FluentMaiDatabase::class.java, name)
-                .addMigrations(FluentMaiDatabase.MIGRATION_6_7, FluentMaiDatabase.MIGRATION_7_8).build()
+                .addMigrations(FluentMaiDatabase.MIGRATION_6_7, FluentMaiDatabase.MIGRATION_7_8, FluentMaiDatabase.MIGRATION_8_9).build()
             assertEquals(16000, database.ratingHistoryDao().getAll().single().rating)
             assertEquals(100.5, database.scoreRecordDao().getAll().single().achievement, .00001)
-            assertEquals(8, database.openHelper.writableDatabase.version)
+            assertEquals(9, database.openHelper.writableDatabase.version)
             assertTrue(database.playActivityDao().records().isEmpty())
             assertTrue(database.playActivityDao().counts().isEmpty())
             database.playActivityDao().add(listOf(PlayRecordEntity("1", null, "Song", "DX", "MASTER", 100L, null, null, null, null)))

@@ -24,6 +24,10 @@ data class ChartRecord(
     val japaneseConstant: Double? = null,
     val japaneseConstantCheckedAt: Long? = null,
     val japaneseConstantSourceModifiedAt: Long? = null,
+    val region: Region = Region.CN,
+    val publicSongId: String? = null,
+    val publicSheetId: String? = null,
+    val artworkUrl: String? = null,
     val japaneseConstantStatus: String = "尚未同步",
 )
 
@@ -47,10 +51,10 @@ fun ChartRecord.availability(currentVersion: Int?): ChartAvailability =
     when {
         isDisabled == true -> ChartAvailability.DISABLED
         isLocked == true -> ChartAvailability.LOCKED
-        currentVersion != null && currentVersion > 0 && songVersion > currentVersion ->
+        region != Region.INTL && currentVersion != null && currentVersion > 0 && songVersion > currentVersion ->
             ChartAvailability.UPCOMING
         isDisabled == false && isLocked == false &&
-            (currentVersion == null || currentVersion <= 0 || songVersion <= currentVersion) ->
+            (region == Region.INTL || currentVersion == null || currentVersion <= 0 || songVersion <= currentVersion) ->
             ChartAvailability.AVAILABLE
         else -> ChartAvailability.UNKNOWN
     }

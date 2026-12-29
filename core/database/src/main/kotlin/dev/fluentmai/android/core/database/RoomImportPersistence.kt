@@ -12,7 +12,7 @@ class RoomImportPersistence(
         if (scoreIds.isEmpty()) {
             emptySet()
         } else {
-            database.scoreRecordDao().findIds(scoreIds.toList()).toSet()
+            scoreIds.chunked(900).flatMap { database.scoreRecordDao().findIds(it) }.toSet()
         }
 
     override suspend fun insertScoreRecords(records: List<ScoreRecord>) {

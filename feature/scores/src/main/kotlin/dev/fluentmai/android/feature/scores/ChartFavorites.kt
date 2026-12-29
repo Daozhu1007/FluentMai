@@ -25,8 +25,12 @@ internal enum class FavoriteFilter(val label: String) {
     fun matches(favorite: Boolean) = this == All || (this == Favorites) == favorite
 }
 
-internal class ChartFavoriteStore(context: Context) {
-    private val prefs = context.applicationContext.getSharedPreferences("chart_favorites", Context.MODE_PRIVATE)
+val LocalProfile = androidx.compose.runtime.staticCompositionLocalOf {
+    dev.fluentmai.android.core.model.PlayerProfile.Default
+}
+
+internal class ChartFavoriteStore(context: Context, suffix: String = "") {
+    private val prefs = context.applicationContext.getSharedPreferences("chart_favorites" + suffix, Context.MODE_PRIVATE)
     private val state = MutableStateFlow(prefs.getStringSet("identities", emptySet()).orEmpty().toSet())
     val values = state.asStateFlow()
     fun toggle(key: String) {
@@ -38,7 +42,8 @@ internal class ChartFavoriteStore(context: Context) {
 
 @Composable internal fun rememberFavoriteStore(): ChartFavoriteStore {
     val context = LocalContext.current.applicationContext
-    return remember(context) { ChartFavoriteStore(context) }
+    val suffix = LocalProfile.current.suffix
+    return remember(context, suffix) { ChartFavoriteStore(context, suffix) }
 }
 
 @Composable internal fun FavoriteIcon(active: Boolean, excluded: Boolean, label: String,

@@ -17,7 +17,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         PlayRecordEntity::class,
         ChartPlayCountEntity::class,
     ],
-    version = 8,
+    version = 9,
     exportSchema = false,
 )
 abstract class FluentMaiDatabase : RoomDatabase() {
@@ -28,6 +28,20 @@ abstract class FluentMaiDatabase : RoomDatabase() {
     abstract fun playActivityDao(): PlayActivityDao
 
     companion object {
+        internal val MIGRATION_8_9 = object : Migration(8, 9) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("DROP INDEX IF EXISTS index_score_records_title_songType_levelIndex")
+                // Only rewrite unambiguous identities. All other rows keep their original key for review.
+                db.execSQL("""
+                    UPDATE score_records SET id = 'cn:' || songId || ':' || songType || ':' || levelIndex
+                    WHERE songId > 0 AND (songId, songType, levelIndex) IN (
+                        SELECT songId, songType, levelIndex FROM score_records
+                        GROUP BY songId, songType, levelIndex HAVING COUNT(*) = 1
+                    )
+                """.trimIndent())
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_score_records_songId_songType_levelIndex ON score_records(songId, songType, levelIndex)")
+            }
+        }
         internal val MIGRATION_7_8 = object : Migration(7, 8) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL("ALTER TABLE chart_play_counts ADD COLUMN isUpperBound INTEGER NOT NULL DEFAULT 0")
@@ -40,13 +54,13 @@ abstract class FluentMaiDatabase : RoomDatabase() {
                 db.execSQL("CREATE TABLE IF NOT EXISTS chart_play_counts (title TEXT NOT NULL, songType TEXT NOT NULL, difficulty TEXT NOT NULL, count INTEGER NOT NULL, PRIMARY KEY(title, songType, difficulty))")
             }
         }
-        fun create(context: Context): FluentMaiDatabase =
+        fun create(context: Context, profile: dev.fluentmai.android.core.model.PlayerProfile = dev.fluentmai.android.core.model.PlayerProfile.Default): FluentMaiDatabase =
             Room.databaseBuilder(
                 context.applicationContext,
                 FluentMaiDatabase::class.java,
-                "fluentmai-phase0.db",
+                profile.databaseName,
             )
-                .addMigrations(MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8)
+                .addMigrations(MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9)
                 .build()
 
         private val MIGRATION_2_3 = object : Migration(2, 3) {

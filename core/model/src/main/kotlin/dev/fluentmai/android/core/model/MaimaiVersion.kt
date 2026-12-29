@@ -3,6 +3,7 @@ package dev.fluentmai.android.core.model
 data class MaimaiMajorVersion(
     val id: Int,
     val name: String,
+    val region: Region = Region.CN,
 )
 
 enum class MaimaiCurrentVersionSource {

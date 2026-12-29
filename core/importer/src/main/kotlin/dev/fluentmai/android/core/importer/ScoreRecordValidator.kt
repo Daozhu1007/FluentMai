@@ -79,7 +79,8 @@ class ScoreRecordValidator {
 
         return ValidationOutcome.Valid(
             ScoreRecordDraft(
-                id = ScoreRecordIds.idFor(
+                id = parsed.songId?.takeIf { it > 0 }?.let { "cn:$it:${parsed.songType.name}:$levelIndex" }
+                    ?: ScoreRecordIds.idFor(
                     title = title,
                     levelIndex = levelIndex!!,
                     songType = parsed.songType,

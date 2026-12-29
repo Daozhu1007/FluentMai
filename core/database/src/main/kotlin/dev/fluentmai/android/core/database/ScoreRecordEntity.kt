@@ -10,7 +10,7 @@ import dev.fluentmai.android.core.model.SongType
 @Entity(
     tableName = "score_records",
     indices = [
-        Index(value = ["title", "songType", "levelIndex"], unique = true),
+        Index(value = ["songId", "songType", "levelIndex"]),
     ],
 )
 data class ScoreRecordEntity(

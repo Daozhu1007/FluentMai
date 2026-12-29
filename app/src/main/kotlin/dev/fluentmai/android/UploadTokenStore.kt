@@ -10,9 +10,9 @@ import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
-internal class UploadTokenStore(context: Context) {
+internal class UploadTokenStore(context: Context, suffix: String = "") {
     private val preferences = context.applicationContext.getSharedPreferences(
-        PREFERENCES_NAME,
+        PREFERENCES_NAME + suffix,
         Context.MODE_PRIVATE,
     )
 

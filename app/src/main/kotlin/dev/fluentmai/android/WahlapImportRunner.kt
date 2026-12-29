@@ -10,10 +10,10 @@ import dev.fluentmai.android.core.model.*
 import dev.fluentmai.android.core.privacy.PrivacyRedactor
 
 /** No Activity references: the service owns this runner and its database connection. */
-internal class WahlapImportRunner(context: Context, private val observation: ImportDiagnosticCollector? = null) : AutoCloseable {
+internal class WahlapImportRunner(context: Context, private val observation: ImportDiagnosticCollector? = null, private val profile: PlayerProfile = PlayerProfile.Default) : AutoCloseable {
     private val observer: ImportTimingObserver = observation ?: ImportTimingObserver.None
     private val context = context.applicationContext
-    private val database = FluentMaiDatabase.create(this.context)
+    private val database = FluentMaiDatabase.create(this.context, profile)
     private val repository = FluentMaiRepository(database, observer)
     private val persistence = DiagnosticImportPersistence(RoomImportPersistence(database), observer)
     private val privacyRedactor = PrivacyRedactor()
@@ -32,7 +32,7 @@ internal class WahlapImportRunner(context: Context, private val observation: Imp
         onProgress(ImportProgress(ImportStage.Preparing, "正在登录 Wahlap"))
         val client = WahlapHttpScorePageClient(
             redactor = privacyRedactor,
-            onPlayerHome = B50PlayerStore(context)::capture,
+            onPlayerHome = B50PlayerStore(context, profile.suffix)::capture,
             onDiagnostic = diagnostics::record,
             onRequestAttempt = { category, label, log -> observation?.attempt(category, label, log) },
             attempt = WahlapAuthCaptureStore.consumeAttempt(authUrl),
@@ -102,7 +102,7 @@ internal class WahlapImportRunner(context: Context, private val observation: Imp
             credentials = credentials,
             fetcher = WahlapResilientFetcher(nowMs = { android.os.SystemClock.elapsedRealtimeNanos() / 1_000_000 }),
             redactor = privacyRedactor,
-            onPlayerHome = B50PlayerStore(context)::capture,
+            onPlayerHome = B50PlayerStore(context, profile.suffix)::capture,
             onDiagnostic = diagnostics::record,
             onRequestAttempt = { category, label, log -> observation?.attempt(category, label, log) },
         )

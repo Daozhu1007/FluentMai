@@ -30,6 +30,9 @@ private fun best15Start(launch: Int): Int = if (launch == 26000) 25500 else laun
 
 fun ChartRecord?.ratingBucket(currentVersion: MaimaiCurrentVersion?): MaimaiRatingBucket {
     val currentVersionId = currentVersion?.majorVersion?.id ?: return MaimaiRatingBucket.INELIGIBLE
+    val region = currentVersion.majorVersion.region
+    if (region != Region.CN) return this?.let { RegionRatingRules(region, currentVersionId).bucket(it) }
+        ?: MaimaiRatingBucket.INELIGIBLE
     val version = this?.chartVersion?.takeIf { it > 0 } ?: return MaimaiRatingBucket.INELIGIBLE
     currentVersion.chartVersionEndExclusive?.let { end ->
         // Named future-release charts must not enter B15 even if the catalog has

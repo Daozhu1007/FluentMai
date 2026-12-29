@@ -70,6 +70,7 @@ class MaimaiSongCatalog private constructor(
             val majorVersions = parseMajorVersions(root.optJSONArray("versions"))
             val versionNames = majorVersions.associate { it.id to it.name }
             val parsedSongs = linkedMapOf<String, SongMetadata>()
+            val ambiguous = mutableSetOf<String>()
             val parsedCharts = mutableListOf<ChartRecord>()
             for (index in 0 until songs.length()) {
                 val song = songs.optJSONObject(index) ?: continue
@@ -93,6 +94,7 @@ class MaimaiSongCatalog private constructor(
                         charts = difficulties?.optJSONArray("dx"),
                         versionNames = versionNames,
                     )
+                    if (normalizeTitle(title) in parsedSongs) ambiguous.add(normalizeTitle(title))
                     parsedSongs[normalizeTitle(title)] = SongMetadata(
                         id = id,
                         title = title,
@@ -132,7 +134,7 @@ class MaimaiSongCatalog private constructor(
                     )
                 }
             }
-            return MaimaiSongCatalog(parsedSongs, parsedCharts, majorVersions)
+            return MaimaiSongCatalog(parsedSongs - ambiguous, parsedCharts, majorVersions)
         }
 
         private fun parseMajorVersions(versions: JSONArray?): List<MaimaiMajorVersion> {
